@@ -126,3 +126,61 @@ test('report date filters use original timestamps for both English and Spanish d
  const context=vm.createContext({error(){},reportApprovals,reportSignaturesReport,mountReportSignatures(){},attachAggregateSignatures:async()=>{},enableAutoDraft(){},clearDraft(){},confirmAction(){},esc:x=>x,docMeta:()=>'',tr:x=>x,compactReportRow,state:{lang:'en'}});vm.runInContext(source.slice(rowNode.start,rowNode.end),context);const timestamp='2026-09-30T15:00:00Z';
  for(const lang of ['en','es']){context.state.lang=lang;const html=context.row('walk','x','Daily Report (JHA)','','','daily_safety_walk',timestamp,'Safety Worker');assert.ok(html.includes(`data-time="${new Date(timestamp).getTime()}"`));assert.ok(html.includes('09.30.2026'));assert.ok(html.includes('Safety Worker'));assert.ok(html.includes('Daily Report (JHA)'));}
 });
+
+test('invalid second draft photo leaves the entire batch unwritten',async()=>{
+ const {context,form}=draftContext();
+ const uploaded=[];
+ context.normalizeReportImage=async file=>file;
+ context.db.storage={from:()=>({upload:async path=>uploaded.push(path)})};
+ const files=[{name:'ok.jpg',type:'image/jpeg',size:100},{name:'bad.jpg',type:'image/jpeg',size:0}];
+ await assert.rejects(context.uploadDraftFiles(form,'equipment_inspection','default',{name:'evidence',files}),/Select a valid/);
+ assert.deepEqual(uploaded,[]);
+});
+
+test('draft photo batch cleans up temporary writes if local fallback fails',async()=>{
+ const {context,form}=draftContext(),removed=[],localRemoved=[];
+ let uuid=0,uploads=0;
+ context.crypto={randomUUID:()=>String(++uuid)};
+ context.normalizeReportImage=async file=>file;
+ context.putOfflineDraftFile=async()=>{throw Error('Device storage full')};
+ context.deleteOfflineDraftFiles=async ids=>localRemoved.push(...ids);
+ context.db.storage={from:()=>({
+  upload:async()=>({error:++uploads===2?Error('Connection lost'):null}),
+  remove:async paths=>removed.push(...paths)
+ })};
+ const files=['one.jpg','two.jpg'].map(name=>({name,type:'image/jpeg',size:100}));
+ await assert.rejects(context.uploadDraftFiles(form,'equipment_inspection','default',{name:'evidence',files}),/Device storage full/);
+ assert.equal(removed.length,2);
+ assert.equal(localRemoved.length,1);
+ assert.ok(!context.serializeDraftForm(form,'equipment_inspection').__files?.evidence);
+});
+
+test('cloud draft failure allows the saved device draft to reopen',async()=>{
+ const {context,form,local}=draftContext();
+ const ownerKey=context.formDraftKey(form,'equipment_inspection','default');
+ form.isConnected=true;
+ context.localStorage.getItem=key=>local.get(key)||null;
+ local.set('ge_draft_v1:'+ownerKey,JSON.stringify({payload:{notes:'device draft'},updated_at:'2026-12-04T19:00:00Z'}));
+ context.db.from=()=>{throw Error('Network unavailable')};
+ context.console={warn(){}};
+ context.fmt=value=>value;
+ context.restoredEquipmentDate=()=>undefined;
+ context.applyDraftForm=(_form,data)=>{form.elements[0].value=data.notes};
+ assert.equal(await context.restoreDraft(form,'equipment_inspection'),true);
+ assert.equal(form.elements[0].value,'device draft');
+});
+
+test('shared report normalization uses local HEIC decoding before remote conversion',async()=>{
+ const heic=new File(['heic'],'tablet.HEIC');
+ const jpeg=new File(['jpeg'],'tablet.jpg',{type:'image/jpeg'});
+ const calls=[];
+ const context=vm.createContext({
+  File,
+  normalizeJhaPhoto:async(file,{normalize})=>normalize(file),
+  nativeJhaHeicToJpeg:async file=>{calls.push(file.name);return jpeg},
+  ensureHeicConverter:async()=>{throw Error('External converter unavailable')}
+ });
+ vm.runInContext(fn('normalizeReportImage'),context);
+ assert.equal(await context.normalizeReportImage(heic),jpeg);
+ assert.deepEqual(calls,['tablet.HEIC']);
+});
