@@ -26,7 +26,8 @@ const clean=(x,limit=1000)=>String(x??'').replace(/[\u0000-\u001f\u007f]/g,' ').
 const getDate=x=>{const d=new Date(x);return Number.isNaN(d.getTime())?'—':new Intl.DateTimeFormat('en-US',{year:'numeric',month:'short',day:'numeric',timeZone:'UTC'}).format(d)};
 export const PERIODIC_REPORT_AUTHOR='Jairo Valdivia';
 export const PERIODIC_REPORT_ROLE='Safety Director';
-export const periodicReportTitles=cadence=>cadence==='monthly'?{es:'REPORTE MENSUAL',en:'MONTHLY REPORT'}:{es:'REPORTE SEMANAL',en:'WEEKLY REPORT'};
+export const hasEnglishSafetyInsights=run=>run?.metrics?.insight_language==='en';
+export const periodicReportTitle=cadence=>cadence==='monthly'?'MONTHLY REPORT':'WEEKLY REPORT';
 // Scale the original G&E logo to the maximum possible printable page footprint.
 // Never distort or crop the mark: landscape logos nearly fill the page width,
 // portrait logos nearly fill the height. Always keep it centered.
@@ -55,15 +56,15 @@ export function safetyReportSnapshot(run,project){
  const total=safetyTrendTotal(current),prior=safetyTrendTotal(previous);
  const coverage=reportCoverageAssessment(current,previous);
  const breakdown=[
-  ['Safety observations / Observaciones','observations'],
-  ['Daily Safety Walks / Recorridos diarios','daily_reports'],
-  ['Incidents & Near Misses / Incidentes','incidents'],
-  ['Equipment inspections / Equipos','equipment_inspections'],
-  ['Disciplinary records / Disciplina','disciplinary_actions'],
-  ['Safety tools / Herramientas de Safety','safety_tools']
+  ['Safety observations','observations'],
+  ['Daily Safety Walks','daily_reports'],
+  ['Incidents & Near Misses','incidents'],
+  ['Equipment inspections','equipment_inspections'],
+  ['Disciplinary records','disciplinary_actions'],
+  ['Safety tools','safety_tools']
  ].map(([label,key])=>({label,key,current:number(current[key]?.count),previous:number(previous[key]?.count)}));
  return {
-  project:clean(project,160)||'Unspecified project / Proyecto no especificado',
+  project:clean(project,160)||'Unspecified project',
   cadence:run?.cadence==='monthly'?'monthly':'weekly',
   periodStart:run?.period_start,periodEnd:run?.period_end,computedAt:run?.computed_at,
   total,prior,change:safetyTrendDelta(total,prior),coverage,
@@ -74,8 +75,8 @@ export function safetyReportSnapshot(run,project){
   equipmentDefects:number(current.equipment_inspections?.defects),
   categories:Array.isArray(current.observations?.categories)?current.observations.categories.slice(0,8).map(x=>({label:clean(x.label,90),count:number(x.count)})):[],
   breakdown,
-  insights:run?.ai_status==='complete'&&Array.isArray(run?.insights)?run.insights.slice(0,3).filter(x=>x&&typeof x==='object').map(x=>({title:clean(x.title,140),summary:clean(x.summary,450),question:clean(x.question,300)})):[],
-  aiStatus:clean(run?.ai_status,25),sampleLimited:!!m.limited,
+  insights:hasEnglishSafetyInsights(run)&&run?.ai_status==='complete'&&Array.isArray(run?.insights)?run.insights.slice(0,3).filter(x=>x&&typeof x==='object').map(x=>({title:clean(x.title,140),summary:clean(x.summary,450),question:clean(x.question,300)})):[],
+  aiStatus:run?.ai_status==='complete'&&!hasEnglishSafetyInsights(run)?'awaiting_english':clean(run?.ai_status,25),sampleLimited:!!m.limited,
   periodDays:number(m.period_days)||(run?.cadence==='monthly'?30:7)
  };
 }
@@ -93,7 +94,7 @@ async function brandImage(){
  return brandImagePromise;
 }
 export async function createSafetyIntelligencePdf(run,projectName){
- if(!run?.period_end||!run?.metrics?.current)throw new Error('Análisis incompleto: no se puede generar el PDF.');
+ if(!run?.period_end||!run?.metrics?.current)throw new Error('The analysis is incomplete. The PDF could not be generated.');
  const {jsPDF}=await import('jspdf');
  const doc=new jsPDF({orientation:'portrait',unit:'pt',format:'letter',compress:true,putOnlyUsedFonts:true});
  const model=safetyReportSnapshot(run,projectName);
@@ -111,13 +112,11 @@ export async function createSafetyIntelligencePdf(run,projectName){
   text('G&E FLORIDA CONTRACTORS',155,38,11,true);
   text('SAFETY DEPARTMENT  |  By G&E',155,54,8,false,PALETTE.muted);
   rule(84);
-  const reportTitle=periodicReportTitles(model.cadence);
-  text(reportTitle.es,M,108,16,true);
-  text(reportTitle.en,M,124,9,false,PALETTE.muted);
-  text('ELABORADO POR / PREPARED BY',M,143,7.5,true,PALETTE.muted);
+  text(periodicReportTitle(model.cadence),M,112,16,true);
+  text('PREPARED BY',M,143,7.5,true,PALETTE.muted);
   text(PERIODIC_REPORT_AUTHOR,M,160,11,true);
   text(PERIODIC_REPORT_ROLE,M,174,9,false,PALETTE.muted);
-  if(continued){text('CONTINUACIÓN / CONTINUED  ·  '+model.project.slice(0,72),M,193,8,false,PALETTE.muted)}
+  if(continued){text('CONTINUED  ·  '+model.project.slice(0,72),M,193,8,false,PALETTE.muted)}
   y=continued?210:192;
  };
  const watermark=()=>{
@@ -161,28 +160,28 @@ export async function createSafetyIntelligencePdf(run,projectName){
  page();
  // Cover metadata block uses consistent neutral greys and a protected source timestamp.
  fill(PALETTE.paper);doc.roundedRect(M,y,CW,87,6,6,'F');
- text('PROJECT / PROYECTO',M+12,y+17,8,true,PALETTE.muted);
+ text('PROJECT',M+12,y+17,8,true,PALETTE.muted);
  const pn=safeLines(model.project,CW-24,15).slice(0,2);
  pn.forEach((line,i)=>text(line,M+12,y+38+i*18,15,true));
- text('PERIOD / PERÍODO',M+12,y+75,7.5,true,PALETTE.muted);
+ text('PERIOD',M+12,y+75,7.5,true,PALETTE.muted);
  text(getDate(model.periodStart)+'  –  '+getDate(model.periodEnd),M+104,y+75,9,true);
  y+=102;
- const cadence=model.cadence==='monthly'?'MONTHLY / MENSUAL':'WEEKLY / SEMANAL';
- infoLine('REPORT TYPE / TIPO',cadence+' · '+model.periodDays+' days / días');
- infoLine('ANALYSIS GENERATED / FECHA',getDate(model.computedAt));
- heading('EXECUTIVE SUMMARY  /  RESUMEN EJECUTIVO');
+ const cadence=model.cadence==='monthly'?'MONTHLY':'WEEKLY';
+ infoLine('REPORT TYPE',cadence+' · '+model.periodDays+' days');
+ infoLine('ANALYSIS GENERATED',getDate(model.computedAt));
+ heading('EXECUTIVE SUMMARY');
  need(91);
  const gap=9,cw=(CW-gap*3)/4;
- box(M,y,cw,79,'RECORDS / REGISTROS',String(model.total),'Prior / Antes: '+model.prior);
- box(M+cw+gap,y,cw,79,'CHANGE / CAMBIO',(model.change>0?'+':'')+model.change,'vs previous / anterior');
- box(M+(cw+gap)*2,y,cw,79,'OPEN / ABIERTAS',model.openObservations===null?'—':String(model.openObservations),'Observation cases');
+ box(M,y,cw,79,'RECORDS',String(model.total),'Prior: '+model.prior);
+ box(M+cw+gap,y,cw,79,'CHANGE',(model.change>0?'+':'')+model.change,'vs previous');
+ box(M+(cw+gap)*2,y,cw,79,'OPEN',model.openObservations===null?'—':String(model.openObservations),'Observation cases');
  box(M+(cw+gap)*3,y,cw,79,'INCIDENTS',String(model.breakdown.find(x=>x.key==='incidents')?.current||0),'Includes Near Miss');
  y+=92;
- paragraph('Scope / Alcance: aggregate safety records registered during the selected period. The prior period covers the same number of days. Counts represent documented activity, not incident rates, exposure, safety performance scores, or OSHA compliance.',8.5);
- heading('REPORT COVERAGE  /  REGISTROS ANALIZADOS');
+ paragraph('Scope: aggregate safety records registered during the selected period. The prior period covers the same number of days. Counts represent documented activity, not incident rates, exposure, safety performance scores, or OSHA compliance.',8.5);
+ heading('REPORT COVERAGE');
  need(35);
  fill(PALETTE.dark);doc.rect(M,y,CW,25,'F');
- text('SOURCE / FUENTE',M+9,y+16,8,true,PALETTE.white);
+ text('SOURCE',M+9,y+16,8,true,PALETTE.white);
  text('CURRENT',M+CW-102,y+16,8,true,PALETTE.white);
  text('PREVIOUS',M+CW-46,y+16,8,true,PALETTE.white);
  y+=25;
@@ -194,19 +193,19 @@ export async function createSafetyIntelligencePdf(run,projectName){
  y+=10;
  // Scope diagnostics use existing aggregate records only; no invented staffing,
  // scheduled-day compliance, report completeness or corrective-action rates.
- heading('COVERAGE ASSESSMENT  /  EVALUACIÓN DE COBERTURA');
- infoLine('DATA SOURCES / FUENTES',model.coverage.activeSources+' / '+model.coverage.sourceCount+' with records / con registros');
+ heading('COVERAGE ASSESSMENT');
+ infoLine('DATA SOURCES',model.coverage.activeSources+' / '+model.coverage.sourceCount+' with records');
  infoLine('DAILY SAFETY WALKS',model.coverage.dailyReports+' records · '+(model.coverage.dailyShare===null?'—':model.coverage.dailyShare+'%')+' of all registered activity');
- infoLine('PERIOD CHANGE / CAMBIO',model.coverage.changeRate===null?'No prior-period baseline / Sin base anterior':(model.coverage.changeRate>0?'+':'')+model.coverage.changeRate+'% of previous record volume');
- infoLine('UNSAFE DAILY WALKS',model.coverage.unsafeShare===null?'Unavailable due to sampled source / No disponible por muestra limitada':model.coverage.unsafeWalks+' / '+model.coverage.dailyReports+' ('+(model.coverage.unsafeShare===null?'—':model.coverage.unsafeShare+'%')+')');
- if(model.coverage.limitedSources.length)paragraph('SAMPLE WARNING / MUESTRA: detailed breakdowns may omit records above the 1,000-row source limit: '+model.coverage.limitedSources.join(', ')+'. Aggregate counts are retained; sampled status/category subtotals are not exhaustive.',8.4);
- if(model.coverage.total===0)paragraph('NO ACTIVITY / SIN ACTIVIDAD: No records found for this project and saved period. No conclusion about site conditions can be drawn.',8.5);
- paragraph('INTERPRETATION / INTERPRETACIÓN: coverage means the number of records filed in this project and period, not the number of scheduled inspections completed. A source with zero entries is not automatically missing or non-compliant. Daily-walk UNSAFE is a report-level flag, not a count of individual hazards.',8.4);
- paragraph('NOT YET MEASURED / AÚN NO MEDIDO: reporting consistency against workdays, form completeness, duplicates, photo evidence, corrective-action closure and a confidence score require validated source-level fields. They are not estimated from record counts.',8.4);
- heading('OBSERVATIONS  /  OBSERVACIONES');
+ infoLine('PERIOD CHANGE',model.coverage.changeRate===null?'No prior-period baseline':(model.coverage.changeRate>0?'+':'')+model.coverage.changeRate+'% of previous record volume');
+ infoLine('UNSAFE DAILY WALKS',model.coverage.unsafeShare===null?'Unavailable due to sampled source':model.coverage.unsafeWalks+' / '+model.coverage.dailyReports+' ('+(model.coverage.unsafeShare===null?'—':model.coverage.unsafeShare+'%')+')');
+ if(model.coverage.limitedSources.length)paragraph('SAMPLE WARNING: detailed breakdowns may omit records above the 1,000-row source limit: '+model.coverage.limitedSources.join(', ')+'. Aggregate counts are retained; sampled status/category subtotals are not exhaustive.',8.4);
+ if(model.coverage.total===0)paragraph('NO ACTIVITY: No records found for this project and saved period. No conclusion about site conditions can be drawn.',8.5);
+ paragraph('INTERPRETATION: coverage means the number of records filed in this project and period, not the number of scheduled inspections completed. A source with zero entries is not automatically missing or non-compliant. Daily-walk UNSAFE is a report-level flag, not a count of individual hazards.',8.4);
+ paragraph('NOT YET MEASURED: reporting consistency against workdays, form completeness, duplicates, photo evidence, corrective-action closure and a confidence score require validated source-level fields. They are not estimated from record counts.',8.4);
+ heading('OBSERVATIONS');
  need(45);
- text('High priority in period / Prioridad alta: '+model.highPriority,M,y+8,9);
- text('Closed at analysis / Cerradas al analizar: '+model.closedObservations,M+260,y+8,9);
+ text('High priority in period: '+model.highPriority,M,y+8,9);
+ text('Closed at analysis: '+model.closedObservations,M+260,y+8,9);
  y+=26;
  if(model.categories.length){
   const max=Math.max(...model.categories.map(x=>x.count),1);
@@ -220,40 +219,41 @@ export async function createSafetyIntelligencePdf(run,projectName){
    text(String(entry.count),M+CW-26,y+15,8.5,true);
    y+=rowHeight;
   }
- }else paragraph('No observation category breakdown available / Sin categorías registradas.',8.5);
- heading('ADDITIONAL INDICATORS  /  INDICADORES');
+ }else paragraph('No observation category breakdown available.',8.5);
+ heading('ADDITIONAL INDICATORS');
  need(48);
- paragraph('Daily walks marked unsafe / Recorridos UNSAFE: '+model.unsafeWalks+'    |    Equipment inspections with recorded defects or removed-from-service status / Equipos con hallazgos: '+model.equipmentDefects,8.7);
- heading('AI REVIEW  /  ANÁLISIS DE IA');
+ paragraph('Daily walks marked unsafe: '+model.unsafeWalks+'    |    Equipment inspections with recorded defects or removed-from-service status: '+model.equipmentDefects,8.7);
+ heading('AI REVIEW');
  if(model.insights.length){
   for(let idx=0;idx<model.insights.length;idx++){
    const item=model.insights[idx];
    const approx=32+safeLines(item.summary,CW-21,9).length*15+safeLines(item.question,CW-24,8.5).length*15;
    need(Math.min(approx,180));
    fill(PALETTE.paper);doc.rect(M,y,3,23,'F');
-   text((idx+1)+'. '+(item.title||'Review finding / Hallazgo'),M+13,y+14,9.5,true);
+   text((idx+1)+'. '+(item.title||'Review finding'),M+13,y+14,9.5,true);
    y+=23;
    paragraph(item.summary||'No narrative supplied.',9,11);
    need(22);
-   text('ACTION TO REVIEW / ACCIÓN A REVISAR',M+11,y+11,8,true,PALETTE.muted);y+=17;
+   text('ACTION TO REVIEW',M+11,y+11,8,true,PALETTE.muted);y+=17;
    paragraph(item.question||'Confirm with assigned Safety professional.',8.6,11);
    y+=7;
   }
  }else{
   const notice=model.aiStatus==='insufficient'
-    ?'Not enough evidence for a supported trend conclusion. / No existen registros suficientes para una conclusión fundamentada.'
-    :'AI narrative was unavailable at the time of this saved analysis. The verified counts above remain valid. / No se generó un resumen de IA para este análisis; los conteos documentados permanecen disponibles.';
+    ?'Not enough evidence for a supported trend conclusion.'
+    :model.aiStatus==='awaiting_english'?'English AI findings will appear after the next scheduled analysis.'
+    :'AI narrative was unavailable at the time of this saved analysis. The verified counts above remain valid.';
   paragraph(notice,9);
  }
- heading('PROFESSIONAL REVIEW  /  VALIDACIÓN');
+ heading('PROFESSIONAL REVIEW');
  paragraph('Review the conclusions against field conditions and source records before taking corrective action. Any action, owner or deadline must be established and verified by the designated Safety representative. This report does not certify jobsite safety or replace regulatory reporting.',8.5);
- if(model.sampleLimited)paragraph('DATA LIMIT / LÍMITE: Some source breakdowns used only the first 1,000 records. Totals may exceed those detailed samples.',8.3);
+ if(model.sampleLimited)paragraph('DATA LIMIT: Some source breakdowns used only the first 1,000 records. Totals may exceed those detailed samples.',8.3);
  const pages=doc.getNumberOfPages();
  for(let p=1;p<=pages;p++){
   doc.setPage(p);rule(H-46);
   text('G&E ONE  ·  SAFETY DEPARTMENT  ·  By G&E',M,H-31,7.8,true,PALETTE.muted);
-  text('INFORMATIONAL / INFORMATIVO  ·  '+p+' / '+pages,W-M,H-31,7.3,false,PALETTE.muted);
+  text('INFORMATIONAL  ·  '+p+' / '+pages,W-M,H-31,7.3,false,PALETTE.muted);
  }
- doc.setProperties({title:periodicReportTitles(model.cadence).es+' - '+model.project,subject:'Project safety report - aggregated records',author:PERIODIC_REPORT_AUTHOR+' - '+PERIODIC_REPORT_ROLE,creator:'G&E ONE Safety Department'});
+ doc.setProperties({title:periodicReportTitle(model.cadence)+' - '+model.project,subject:'Project safety report - aggregated records',author:PERIODIC_REPORT_AUTHOR+' - '+PERIODIC_REPORT_ROLE,creator:'G&E ONE Safety Department'});
  return doc.output('blob');
 }

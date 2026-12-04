@@ -1,11 +1,18 @@
 import {test} from 'node:test';
+import {inflateSync} from 'node:zlib';
 import assert from 'node:assert/strict';
-import {safetyPdfFilename,safetyReportSnapshot,createSafetyIntelligencePdf,periodicReportTitles,PERIODIC_REPORT_AUTHOR,PERIODIC_REPORT_ROLE,fullPageGeWatermarkLayout} from '../src/safety-intelligence-report.js';
+import {safetyPdfFilename,safetyReportSnapshot,createSafetyIntelligencePdf,periodicReportTitle,PERIODIC_REPORT_AUTHOR,PERIODIC_REPORT_ROLE,fullPageGeWatermarkLayout} from '../src/safety-intelligence-report.js';
+
+function pdfContent(pdf){
+ const raw=Buffer.from(pdf).toString('latin1');
+ return raw+'\n'+[...raw.matchAll(/\/Filter \/FlateDecode\n>>\nstream\n([\s\S]*?)\nendstream/g)]
+  .map(match=>inflateSync(Buffer.from(match[1],'latin1')).toString('latin1')).join('\n');
+}
 
 const run={
  cadence:'weekly',period_start:'2026-10-11T00:00:00.000Z',period_end:'2026-10-18T00:00:00.000Z',computed_at:'2026-10-18T02:00:00.000Z',
  ai_status:'complete',
- metrics:{period_days:7,open_observations_now:2,limited:false,
+ metrics:{insight_language:"en",period_days:7,open_observations_now:2,limited:false,
  current:{
   observations:{count:5,high:2,closed:3,categories:[{label:'Fall Protection',count:3},{label:'Housekeeping',count:2}]},
   daily_reports:{count:4,unsafe:1},incidents:{count:2},
@@ -32,12 +39,12 @@ test('filename is stable, human-readable, period-qualified and sanitized',()=>{
  assert.ok(!safetyPdfFilename('../@Danger 🤖', {...run,cadence:'monthly'}).includes('..'));
 });
 test('PDF headings follow the saved weekly or monthly cadence and show the requested author',()=>{
- assert.deepEqual(periodicReportTitles('weekly'),{es:'REPORTE SEMANAL',en:'WEEKLY REPORT'});
- assert.deepEqual(periodicReportTitles('monthly'),{es:'REPORTE MENSUAL',en:'MONTHLY REPORT'});
+ assert.equal(periodicReportTitle('weekly'),'WEEKLY REPORT');
+ assert.equal(periodicReportTitle('monthly'),'MONTHLY REPORT');
  assert.equal(PERIODIC_REPORT_AUTHOR,'Jairo Valdivia');
  assert.equal(PERIODIC_REPORT_ROLE,'Safety Director');
- assert.equal(periodicReportTitles('weekly').es.includes('INTELLIGENCE'),false);
- assert.equal(periodicReportTitles('monthly').es.includes('INTELLIGENCE'),false);
+ assert.equal(periodicReportTitle('weekly').includes('INTELLIGENCE'),false);
+ assert.equal(periodicReportTitle('monthly').includes('INTELLIGENCE'),false);
 });
 test('AI missing: preserve aggregate facts, explicitly no fabricated AI findings',()=>{
  const p=safetyReportSnapshot({...run,ai_status:'insufficient',insights:[{title:'invalid'}]},'Domus II');
@@ -65,9 +72,10 @@ test('high-quality vector PDF exports with dynamic pagination, no screenshot dep
 
 test('monthly PDF embeds the monthly report name and Jairo Valdivia as author, not Safety Intelligence',async()=>{
  const blob=await createSafetyIntelligencePdf({...run,cadence:'monthly'},'Miramar Cove');
- const data=Buffer.from(await blob.arrayBuffer()).toString('latin1');
+ const data=pdfContent(await blob.arrayBuffer());
  assert.match(data,/Jairo Valdivia/);
- assert.match(data,/REPORTE MENSUAL/);
+ assert.match(data,/MONTHLY REPORT/);
+ assert.doesNotMatch(data,/REPORTE MENSUAL|PROYECTO|REGISTROS|ELABORADO POR/);
  assert.doesNotMatch(data,/Safety Intelligence/i);
 });
 
@@ -87,4 +95,16 @@ test('G&E full-page watermark is centered, proportional and 6% opaque on portrai
  }
  const landscape=fullPageGeWatermarkLayout(900,300,612,792);
  assert.ok(landscape.width>550,'landscape GE watermark must be almost double the old 290pt width');
+});
+
+test('a saved analysis with legacy Spanish AI findings exports its statistics in English',async()=>{
+ const legacy={...run,metrics:{...run.metrics,insight_language:undefined},insights:[{title:'Resumen anterior',summary:'Solo en español'}]};
+ const model=safetyReportSnapshot(legacy,'Miramar Cove');
+ assert.equal(model.total,17);
+ assert.equal(model.insights.length,0);
+ const blob=await createSafetyIntelligencePdf(legacy,'Miramar Cove');
+ const text=pdfContent(await blob.arrayBuffer());
+ assert.match(text,/WEEKLY REPORT/);
+ assert.match(text,/English AI findings will appear/);
+ assert.doesNotMatch(text,/Resumen anterior|REPORTE SEMANAL/);
 });

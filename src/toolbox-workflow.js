@@ -88,9 +88,7 @@ export function mountToolboxWorkflow(form,{tr,loadInstructors=async()=>[],getWea
  const moveHidden=old=>{const label=old.closest('label');old.type='hidden';form.append(old);label?.remove()};
  moveHidden(originalTopic);moveHidden(originalInstructor);
  const languageSelect=make('select');languageSelect.name='language';
- for(const [value,label] of [['en','English'],['es','Spanish']]){
-  const option=make('option','',label);option.value=value;languageSelect.append(option);
- }
+ const english=make('option','','English');english.value='en';languageSelect.append(english);
  originalLanguage.replaceWith(languageSelect);
  const topicsBox=make('section','st-toolbox-topics'),heading=make('h3','',tr('Safety topics (choose several)','Temas de seguridad (seleccione varios)'));
  // Keep the full checklist hidden behind a single select-like control until requested.
@@ -130,11 +128,11 @@ export function mountToolboxWorkflow(form,{tr,loadInstructors=async()=>[],getWea
     if(discussed.value!==currentOutline||selectedLabels().join(' / ')!==currentTopics){
      status.textContent=tr('Topics changed while loading. Select the previous talk again to replace them.','Los temas cambiaron durante la carga. Seleccione nuevamente la charla anterior para reemplazarlos.');return
     }
-    languageSelect.value=previous.language==='es'?'es':'en';
+    languageSelect.value='en';
     const ids=new Set(Array.isArray(previous.topic_ids)?previous.topic_ids:[]);
     for(const check of form.querySelectorAll('[data-toolbox-topic]'))check.checked=ids.has(check.dataset.toolboxTopic);
     for(const check of form.querySelectorAll('[data-discussion-topic]'))check.checked=false;
-    const known=new Set(toolboxTopicLabels([...ids],languageSelect.value,''));
+    const known=new Set([...toolboxTopicLabels([...ids],'en',''),...toolboxTopicLabels([...ids],'es','')]);
     topicOther.value=String(previous.topic||'').split(' / ').filter(label=>!known.has(label)).join(' / ').slice(0,250);
     discussed.value=String(previous.topics||'').slice(0,12000);
     manualTopics=true;
@@ -173,7 +171,7 @@ export function mountToolboxWorkflow(form,{tr,loadInstructors=async()=>[],getWea
  const photoInput=select('photos'),gallery=make('div','st-toolbox-photo-gallery');gallery.setAttribute('aria-live','polite');
  photoInput?.closest('label')?.after(gallery);
  let imageUrls=[],photoVersion=0,weatherVersion=0,autoOutline='',lastWeather=null,manualTopics=false;
- const language=()=>languageSelect.value==='es'?'es':'en';
+ const language=()=> 'en';
  const selectedIds=()=>[...form.querySelectorAll('[data-toolbox-topic]:checked')].map(el=>el.dataset.toolboxTopic);
  const selectedPoints=()=>[...form.querySelectorAll('[data-discussion-topic]:checked')].filter(el=>selectedIds().includes(el.dataset.discussionTopic)).map(el=>{
   const row=TOOLBOX_TOPICS.find(r=>r[0]===el.dataset.discussionTopic),i=Number(el.dataset.discussionIndex);
@@ -184,7 +182,7 @@ export function mountToolboxWorkflow(form,{tr,loadInstructors=async()=>[],getWea
  const updateOutline=(force=false)=>{
   const points=selectedPoints(),next=points.map(p=>'• '+p).join('\n');
   if(force||!manualTopics||discussed.value===autoOutline){discussed.value=next;autoOutline=next;manualTopics=false;discussed.dispatchEvent(new win.Event('input',{bubbles:true}))}
-  discussed.dataset.aiContext='OSHA construction Toolbox Talk. Selected topic(s): '+selectedLabels().join('; ')+'. Actual discussion points: '+points.join('; ')+'. Write in '+(language()==='es'?'Spanish':'English')+'. Improve clarity and jobsite actions; do not invent facts or claim OSHA certification.';
+  discussed.dataset.aiContext='OSHA construction Toolbox Talk. Selected topic(s): '+selectedLabels().join('; ')+'. Actual discussion points: '+points.join('; ')+'. Write in English. Improve clarity and jobsite actions; do not invent facts or claim OSHA certification.';
  };
  const syncTopics=()=>{
   const chosen=new Set(selectedIds());
@@ -221,13 +219,7 @@ export function mountToolboxWorkflow(form,{tr,loadInstructors=async()=>[],getWea
   for(const group of catalog.children)group.hidden=![...group.querySelectorAll('.st-toolbox-chip')].some(label=>!label.hidden);
  });
  languageSelect.addEventListener('change',()=>{
-  for(const row of TOOLBOX_TOPICS){
-   const topic=form.querySelector('[data-toolbox-topic="'+row[0]+'"]');
-   if(topic)topic.nextSibling.textContent=row[language()==='es'?2:1];
-   const box=form.querySelector('[data-topic-group="'+row[0]+'"]');if(box){box.querySelector('legend').textContent=row[language()==='es'?2:1];for(const el of box.querySelectorAll('[data-discussion-topic]')){const idx=Number(el.dataset.discussionIndex);el.nextSibling.textContent=row[language()==='es'?4:3][idx]}}
-  }
-  for(const [i,group] of TOOLBOX_TOPIC_GROUPS.entries())catalog.children[i].querySelector('legend').textContent=group[language()==='es'?'es':'en'];
-  if(lastWeather&&[toolboxWeatherText(lastWeather,'en'),toolboxWeatherText(lastWeather,'es')].includes(select('weather').value))select('weather').value=toolboxWeatherText(lastWeather,language());
+  languageSelect.value='en';
   syncTopics();
  });
 

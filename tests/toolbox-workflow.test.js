@@ -76,18 +76,19 @@ test('Toolbox topics allow multiple choices and generate only actually checked d
  dom.window.close();
 });
 
-test('selecting Spanish changes reportable topic text and suggested points, but keeps manually authored notes',async()=>{
+test('Toolbox Talk keeps generated topics in English and preserves manually authored notes',async()=>{
  const t=fixture(),{form,dom,ui}=t;await ui.start();
  const falls=form.querySelector('[data-toolbox-topic="falls"]');falls.checked=true;falls.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
  const point=form.querySelector('[data-discussion-topic="falls"]');point.checked=true;point.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
  form.elements.language.value='es';form.elements.language.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
- assert.match(form.elements.topic.value,/Protección contra caídas/);
- assert.match(form.elements.topics.value,/Identificar bordes/);
+ assert.equal(form.elements.language.value,'en');
+ assert.match(form.elements.topic.value,/Fall Protection/i);
+ assert.match(form.elements.topics.value,/Identify/i);
  form.elements.topics.value='Texto comprobado por el instructor';
  form.elements.topics.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
  const ladders=form.querySelector('[data-toolbox-topic="ladders"]');ladders.checked=true;ladders.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
  assert.equal(form.elements.topics.value,'Texto comprobado por el instructor');
- assert.match(form.elements.topics.dataset.aiContext,/Spanish/);
+ assert.match(form.elements.topics.dataset.aiContext,/Write in English/);
  dom.window.close();
 });
 
