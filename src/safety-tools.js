@@ -154,7 +154,7 @@ export function createSafetyTools(ctx){
     row.append(image,remove);list.append(row)
    })};
    list.classList.add('jha-photo-gallery');
-   const pick=event=>{if(f.dataset.submitting==='true')return;const source=event.currentTarget||event.target,picked=[...source.files];source.value='';try{if(selectedMedicalDocuments.length+picked.length>12)throw Error(tr('Maximum 12 document photos per report.','Máximo 12 fotos de documentos por reporte.'));for(const file of picked){const heic=/\.hei[cf]$/i.test(file.name);if(!file.size||file.size>10*1024*1024||(!file.type.startsWith('image/')&&!heic))throw Error(tr('Each document must be a non-empty image up to 10 MB.','Cada documento debe ser una imagen no vacía de hasta 10 MB.'))}selectedMedicalDocuments.push(...picked);renderDocuments()}catch(e){error(e)}};
+   const pick=event=>{if(f.dataset.submitting==='true')return;const source=event.currentTarget||event.target,picked=[...source.files];source.value='';try{if(selectedMedicalDocuments.length+picked.length>12)throw Error(tr('Maximum 12 document photos per report.','Máximo 12 fotos de documentos por reporte.'));for(const file of picked){const heic=/\.hei[cf]$/i.test(file.name);if(!file.size||(!file.type.startsWith('image/')&&!heic))throw Error(tr('Each document must be a non-empty image.','Cada documento debe ser una imagen no vacía.'))}selectedMedicalDocuments.push(...picked);renderDocuments()}catch(e){error(e)}};
    input.onchange=pick;camera.onchange=pick;
    const observer=new input.ownerDocument.defaultView.MutationObserver(()=>{if(f.isConnected)return;for(const url of urls.values())URL.revokeObjectURL(url);urls.clear();observer.disconnect()});
    observer.observe(document.body,{childList:true,subtree:true});
@@ -231,6 +231,14 @@ export function createSafetyTools(ctx){
     if(kind==='director')values.summary=summary;
     if(kind==='qr'){values.lookup=lookup;values.lookup_type=lookupType;values.lookup_evidence=lookupPhotos}
     const cloudToolbox=kind==='toolbox'&&toolboxDraftEvidence&&saveToolboxCloud;const cloudPhotos=cloudToolbox?await toolboxDraftEvidence(f):null;const photos=cloudToolbox?[]:kind==='medical_followup'?selectedMedicalDocuments:await draftFilesFor(f,'safety_tool_'+kind,'default','photos');if(cloudPhotos?.length>12)throw Error(tr('Maximum 12 images per report.','Máximo 12 imágenes por reporte.'));if(photos.length>12)throw Error(tr('Maximum 12 images per report.','Máximo 12 imágenes por reporte.'));
+    const medicalPhotos=[];
+    if(kind==='medical_followup')for(const raw of photos){
+     const heic=/image\/hei[cf]/i.test(raw.type)||/\.hei[cf]$/i.test(raw.name);
+     const file=heic||raw.size>10*1024*1024?await normalizeReportImage(raw):raw;
+     if(!file?.size||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>10*1024*1024)
+      throw Error(tr('Use a clear image up to 10 MB after processing.','Use una imagen legible de hasta 10 MB después de procesarla.'));
+     medicalPhotos.push(file);
+    }
     if(!stored){
      if(kind==='medical_followup'){
       const followupNumber='MF-'+String(values.event_date||new Date().toISOString().slice(0,10)).replaceAll('-','')+'-'+id.slice(0,6).toUpperCase();
@@ -274,12 +282,9 @@ export function createSafetyTools(ctx){
       }
      }
     }
-    if(kind==='medical_followup'&&photos.length){
+    if(medicalPhotos.length){
       const bucket='employee-medical-documents',documentRows=[];
-      for(let index=0;index<photos.length;index++){
-       const raw=photos[index];if(!raw.size||raw.size>10*1024*1024)throw Error(tr('Each document image must be up to 10 MB.','Cada foto de documento debe pesar hasta 10 MB.'));
-       const heic=/image\/hei[cf]/i.test(raw.type)||/\.hei[cf]$/i.test(raw.name);const file=heic?await normalizeReportImage(raw):raw;
-       if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>10*1024*1024)throw Error(tr('Use a clear JPG, PNG or WEBP image up to 10 MB.','Use una imagen JPG, PNG o WEBP legible de hasta 10 MB.'));
+      for(const [index,file] of medicalPhotos.entries()){
        const extension=file.type.split('/')[1],path=`${projectId}/${userId}/${id}/${crypto.randomUUID()}.${extension}`;
        const up=await db.storage.from(bucket).upload(path,file,{contentType:file.type,cacheControl:'3600',upsert:false});if(up.error)throw up.error;
        uploaded.push({path,label:`${tr('Medical document','Documento médico')} ${index+1}`});

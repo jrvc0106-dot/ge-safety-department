@@ -241,25 +241,41 @@ async function uploadDraftFiles(form,type,key,input){
  const ctx=formDraftKey(form,type,key),all={...(draftFileState.get(ctx)||{})},old=all[input.name]||[];
  const saved=[],processed=[];
  if(type==='safety_tool_toolbox'&&old.length+input.files.length>12)throw Error(tr('Maximum 12 Toolbox Talk photos per report.','Máximo 12 fotos por Toolbox Talk.'));
+ // Validate the whole selection before writing any temporary objects.
  for(const original of [...input.files]){
-  // JHA camera originals may be over 10 MB; validate size after resizing,
-  // otherwise a valid iPad photo is rejected before optimization can run.
-  // Process tablet camera originals before checking the storage size limit.
   const file=type==='daily_safety_walk'
    ?await optimizeJhaPhoto(await normalizeJhaPhoto(original,{normalize:normalizeReportImage}))
    :type==='incident'?await normalizeIncidentPhoto(original):await normalizeReportImage(original);
+  if(!file?.size||!/^image\/(jpeg|png|webp)$/i.test(file.type))throw Error(tr('Select a valid JPG, PNG, WEBP or HEIC photo.','Seleccione una foto válida JPG, PNG, WEBP o HEIC.'));
   if(file.size>10*1024*1024)throw Error(tr('Photo is still larger than 10 MB after processing. Choose a smaller image.','La foto sigue superando 10 MB después de procesarse. Seleccione una imagen más pequeña.'));
-  if(!file.type.startsWith('image/'))throw Error(tr('Only supported images can be saved as draft evidence.','Solo imágenes compatibles pueden guardarse como evidencia temporal.'));
-  const ext=file.type.split('/')[1]?.replace(/[^a-z0-9]/gi,'')||'jpg';
-  const safeName=input.name.replace(/[^a-z0-9_-]/gi,'_');
-  const path=`${owner.user}/${owner.project}/${type}/${encodeURIComponent(key)}/${safeName}/${crypto.randomUUID()}.${ext}`;
-  const localId=crypto.randomUUID();let pending=globalThis.navigator?.onLine===false;
-  if(!pending){try{const up=await db.storage.from('draft-evidence').upload(path,file,{contentType:file.type});if(up.error)pending=true}catch{pending=true}}
-  if(pending)await putOfflineDraftFile(localId,file);
-  saved.push({path,name:file.name,type:file.type,size:file.size,...(pending?{localId}: {})});
   processed.push(file);
  }
- Object.assign(all,draftFileState.get(ctx)||{});all[input.name]=[...old,...saved];draftFileState.set(ctx,all);renderDraftFileBadges(form,all);await persistDraft(form,type,key);
+ const safeName=input.name.replace(/[^a-z0-9_-]/gi,'_');
+ const attemptedPaths=[],localIds=[];
+ try{
+  for(const file of processed){
+   const ext=file.type.split('/')[1];
+   const path=`${owner.user}/${owner.project}/${type}/${encodeURIComponent(key)}/${safeName}/${crypto.randomUUID()}.${ext}`;
+   const localId=crypto.randomUUID();
+   let pending=globalThis.navigator?.onLine===false;
+   if(!pending){
+    attemptedPaths.push(path);
+    try{const up=await db.storage.from('draft-evidence').upload(path,file,{contentType:file.type});pending=Boolean(up.error)}
+    catch{pending=true}
+   }
+   if(pending){localIds.push(localId);await putOfflineDraftFile(localId,file)}
+   saved.push({path,name:file.name,type:file.type,size:file.size,...(pending?{localId}: {})});
+  }
+ }catch(cause){
+  await Promise.allSettled([
+   ...(attemptedPaths.length?[Promise.resolve().then(()=>db.storage.from('draft-evidence').remove(attemptedPaths))]:[]),
+   ...(localIds.length?[Promise.resolve().then(()=>deleteOfflineDraftFiles(localIds))]:[])
+  ]);
+  throw cause;
+ }
+ const latest=draftFileState.get(ctx)||all;
+ draftFileState.set(ctx,{...latest,[input.name]:[...(latest[input.name]||[]),...saved]});
+ renderDraftFileBadges(form,draftFileState.get(ctx));await persistDraft(form,type,key);
  for(let i=0;i<saved.length;i++)Object.defineProperty(saved[i],'previewFile',{value:processed[i],configurable:true});
  return saved;
 }
@@ -357,9 +373,11 @@ async function restoreDraft(form,type,key='default'){
  const restoreContext=formDraftKey(form,type,key);
  let local=null,cloud=null;
  try{local=JSON.parse(localStorage.getItem('ge_draft_v1:'+formDraftKey(form,type,key))||'null')}catch{}
- if(owner.user&&owner.project){
-  const q=await db.from('form_drafts').select('payload,updated_at,current_field').eq('user_id',owner.user).eq('project_id',owner.project).eq('form_type',type).eq('draft_key',key).eq('status','active').maybeSingle();
-  if(!q.error)cloud=q.data;
+ if(owner.user&&owner.project&&globalThis.navigator?.onLine!==false){
+  try{
+   const q=await db.from('form_drafts').select('payload,updated_at,current_field').eq('user_id',owner.user).eq('project_id',owner.project).eq('form_type',type).eq('draft_key',key).eq('status','active').maybeSingle();
+   if(!q.error)cloud=q.data;
+  }catch(cause){console.warn('Cloud draft restore deferred',cause)}
  }
  if(!form.isConnected||draftContextKey(type,key)!==restoreContext)return false;
  const source=!cloud?local:!local?cloud:(new Date(cloud.updated_at)>=new Date(local.updated_at)?cloud:local);
@@ -495,10 +513,11 @@ function pdfCanvasScale(width,height){
   return Math.min(3,8192/Math.max(width,height),Math.sqrt(4000000/(width*height)));
 }
 
-async function normalizeReportImage(file){
+async function normalizeReportImage(file,{nativeFirst=true}={}){
   if(!(file instanceof File)||!file.size)return file;
   const heic=/image\/hei[cf]/i.test(file.type)||/\.hei[cf]$/i.test(file.name);
   if(!heic)return optimizePhoto(file);
+  if(nativeFirst)return normalizeJhaPhoto(file,{normalize:nativeJhaHeicToJpeg,fallback:photo=>normalizeReportImage(photo,{nativeFirst:false})});
   await ensureHeicConverter();
   const converted=await window.heic2any({blob:file,toType:'image/jpeg',quality:.98});
   const blob=Array.isArray(converted)?converted[0]:converted;
@@ -509,7 +528,7 @@ async function normalizeIncidentPhoto(file){
   if(!file.size||(!isHeic&&!file.type.startsWith('image/')))
     throw Error(tr('Select a supported evidence image.','Seleccione una imagen de evidencia compatible.'));
   const normalized=isHeic
-    ?await normalizeJhaPhoto(file,{normalize:nativeJhaHeicToJpeg,fallback:normalizeReportImage})
+    ?await normalizeJhaPhoto(file,{normalize:nativeJhaHeicToJpeg,fallback:photo=>normalizeReportImage(photo,{nativeFirst:false})})
     :await normalizeReportImage(file);
   if(!normalized?.size||!/^image\/(jpeg|png|webp)$/i.test(normalized.type)||normalized.size>10485760)
     throw Error(tr('The evidence photo must be JPG, PNG or WEBP and no larger than 10 MB after processing.','La foto de evidencia debe ser JPG, PNG o WEBP y no superar 10 MB después de procesarla.'));
@@ -867,11 +886,11 @@ async function runPdfAction(action,button){
       return;
     }
     // Reserve the preview while the click still has browser activation.
-    if(action==='view'&&!readyFirstView&&!(isJha&&prepared)){
+    if(action==='view'&&!readyFirstView&&!prepared){
       try{preview=window.open('about:blank','_blank');if(preview)preview.opener=null}
       catch(e){if(!isJha)throw e}
     }
-    if((readyFirstView||(isJha&&action==='view'))&&prepared){
+    if(action==='view'&&prepared){
       const url=URL.createObjectURL(prepared.blob);
       try{preview=window.open(url,'_blank')}catch(e){if(!isJha)throw e}
       if(preview)preview.opener=null;
@@ -938,7 +957,11 @@ async function runPdfAction(action,button){
       confirmAction(tr('PDF ready. Tap “Download PDF” again to save the file.','PDF listo. Pulse “Descargar PDF” nuevamente para guardar el archivo.'));
       return;
     }
-    if(readyFirstView){
+    if(action==='view'&&!readyFirstView&&(!preview||preview.closed)&&navigator.userActivation?.isActive!==false){
+      downloadReportPdf(blob,filename);
+      confirmAction(tr('PDF ready. The browser blocked the preview, so the download was started.','PDF listo. El navegador bloqueó la vista; se inició la descarga.'));return;
+    }
+    if(action==='view'&&(readyFirstView||!preview||preview.closed)){
       confirmAction(tr('PDF ready. Tap “View PDF now” to open it.','PDF listo. Pulse “Ver PDF ahora” para abrirlo.'));return;
     }
     if(action==='view'&&preview&&!preview.closed){
@@ -990,7 +1013,7 @@ async function runPdfAction(action,button){
   }finally{
     pdfActionBusy=false;
     if(button){button.disabled=false;button.innerHTML=original}
-    if(readyFirstView&&button&&report&&preparedReportPdf(report,true))button.textContent='◉ '+tr('View PDF now','Ver PDF ahora');
+    if(action==='view'&&button&&report&&preparedReportPdf(report,true))button.textContent='◉ '+tr('View PDF now','Ver PDF ahora');
     const downloadButton=document.querySelector('.pdf-document-actions .pdf-download');
     if(downloadButton&&report&&preparedReportPdf(report,true))downloadButton.textContent='↓ '+tr('Download PDF','Descargar PDF');
     const shareButton=document.querySelector('.pdf-share');
