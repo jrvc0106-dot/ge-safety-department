@@ -21,11 +21,11 @@ test('legacy accident records render in Spanish without new fields',()=>{
  const html=renderIncidentReport({incident_type:'injury',report_number:'IR-old',witnesses:[]},[],{tr:(_,es)=>es,esc,fmt:()=>''});assert.ok(html.includes('Reporte de Incidente / Accidente By G&amp;E'));assert.ok(html.includes('Sin especificar'));assert.ok(!html.includes('undefined'));
 });
 const source=readFileSync(new URL('../src/main.js',import.meta.url),'utf8'),ast=parseAst(source),node=ast.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='incidentReportForm'),formSource=source.slice(node.start,node.end);
-function setup(extra={},cleanupFails=false){
+function setup(extra={},cleanupFails=false,{photos={},normalize=async file=>file}={}){
  const writes=[],errors=[],button={disabled:false},form={dataset:{},querySelector:()=>button},warning={};
  const values={incident_type:'near_miss',accident_mechanism:'falling_object',potential_outcome:'Could strike someone',severity:'serious',what_happened:'Fell onto a barricaded area',...extra};
- const db={from(table){const q={insert(payload){writes.push({table,payload});return q},update(payload){writes.push({table,update:payload});return q},eq(){return q},delete(){writes.push({table,delete:true});return q},select(){return q},single:async()=>({data:{id:'new-report'},error:null}),then(resolve,reject){return Promise.resolve({error:null}).then(resolve,reject)}};return q},storage:{from:()=>({remove:async()=>({})})}};
- const context=vm.createContext({url:'https://example.supabase.co',key:'test-key',reportApprovals,reportSignaturesReport,mountReportSignatures(){},attachAggregateSignatures:async()=>{},enableAutoDraft(){},clearDraft(){},confirmAction(){},state:{project:'job',profile:{id:'owner',name:'Safety'},projects:[{id:'job'}]},captureView:()=>()=>true,frame(){},tr,esc,db,document:{querySelector:s=>s==='#severe-warning'?warning:form},attachIncidentOptions(){},attachIncidentEmployee(){},attachIncidentAI(){},signedDisplayImage(){},orientationSnapshot,ACCIDENT_MECHANISMS,FormData:class{get(name){return values[name]||''}},draftFilesFor:async()=>[],localDateKey:()=> '20260930',crypto:{randomUUID:()=> 'abc123'},clearDraft:async()=>{if(cleanupFails)throw Error('Cleanup offline')},savedAction(){},navigate(){},error:err=>errors.push(err.message),console:{warn(){}}});
+ const db={from(table){const q={insert(payload){writes.push({table,payload});return q},update(payload){writes.push({table,update:payload});return q},eq(){return q},delete(){writes.push({table,delete:true});return q},select(){return q},single:async()=>({data:{id:'new-report'},error:null}),then(resolve,reject){return Promise.resolve({error:null}).then(resolve,reject)}};return q},storage:{from:bucket=>({upload:async(path,file)=>{writes.push({bucket,path,file});return {}},remove:async()=>({})})}};
+ const context=vm.createContext({url:'https://example.supabase.co',key:'test-key',reportApprovals,reportSignaturesReport,mountReportSignatures(){},attachAggregateSignatures:async()=>{},enableAutoDraft(){},clearDraft(){},confirmAction(){},state:{project:'job',profile:{id:'owner',name:'Safety'},projects:[{id:'job'}]},captureView:()=>()=>true,frame(){},tr,esc,db,document:{querySelector:s=>s==='#severe-warning'?warning:form},attachIncidentOptions(){},attachIncidentEmployee(){},attachIncidentAI(){},signedDisplayImage(){},orientationSnapshot,ACCIDENT_MECHANISMS,FormData:class{get(name){return values[name]||''}},draftFilesFor:async(_form,_type,_key,name)=>photos[name]||[],normalizeIncidentPhoto:normalize,localDateKey:()=> '20260930',crypto:{randomUUID:()=> 'abc123'},clearDraft:async()=>{if(cleanupFails)throw Error('Cleanup offline')},savedAction(){},navigate(){},error:err=>errors.push(err.message),console:{warn(){}}});
  vm.runInContext(formSource,context);context.incidentReportForm();return {writes,errors,form,submit:()=>form.onsubmit({preventDefault(){}})};
 }
 test('Near Miss saves its mechanism and consequences with a separate report number',async()=>{const t=setup();await t.submit();assert.deepEqual(t.errors,[]);const p=t.writes.find(x=>x.payload)?.payload;assert.equal(p.incident_type,'near_miss');assert.equal(p.accident_mechanism,'falling_object');assert.equal(p.potential_outcome,'Could strike someone');assert.match(p.report_number,/^NM-/);assert.ok(t.writes.some(x=>x.update?.status==='final'))});
@@ -42,4 +42,45 @@ test('custom accident classification is offered without replacing historical eve
  assert.ok(formSource.includes('name="medical_treatment_choice"'));
  assert.ok(!formSource.includes('name="date_hired"'));
  assert.ok(!formSource.includes('name="employee_statement"'));
+});
+
+for(const incidentType of ['injury','near_miss'])test(`incident evidence processes camera and gallery before finalizing ${incidentType}`,async()=>{
+ const camera={name:'ipad.HEIC'},gallery={name:'gallery.png'};
+ const jpeg={name:'ipad.jpg',type:'image/jpeg',size:20};
+ const t=setup({incident_type:incidentType},false,{
+  photos:{evidence:[gallery],camera_evidence:[camera]},
+  normalize:async file=>file===camera?jpeg:gallery
+ });
+ await t.submit();
+ assert.deepEqual(t.errors,[]);
+ assert.deepEqual(t.writes.filter(write=>write.bucket==='incident-evidence').map(write=>write.file),[gallery,jpeg]);
+ assert.equal(t.writes.filter(write=>write.table==='incident_report_photos').length,2);
+ assert.equal(t.writes.at(-1).update?.status,'final');
+});
+
+test('incident evidence processing failure leaves report uncreated and form retryable',async()=>{
+ const t=setup({},false,{
+  photos:{camera_evidence:[{name:'bad.heic'}]},
+  normalize:async()=>{throw Error('Photo cannot be decoded')}
+ });
+ await t.submit();
+ assert.deepEqual(t.errors,['Photo cannot be decoded']);
+ assert.deepEqual(t.writes,[]);
+ assert.equal(t.form.dataset.submitting,undefined);
+});
+
+test('incident evidence prefers local HEIC decoding and checks size after processing',async()=>{
+ const normalizer=ast.body.find(node=>node.id?.name==='normalizeIncidentPhoto');
+ const nativeCalls=[];
+ const jpeg=new File(['converted'],'camera.jpg',{type:'image/jpeg'});
+ const context=vm.createContext({
+  tr,
+  async nativeJhaHeicToJpeg(file){nativeCalls.push(file.name);return jpeg},
+  normalizeJhaPhoto:async(file,{normalize})=>normalize(file),
+  normalizeReportImage:async()=>{throw Error('External converter unavailable')}
+ });
+ vm.runInContext(source.slice(normalizer.start,normalizer.end),context);
+ const camera=new File([new Uint8Array(11*1024*1024)],'camera.HEIC');
+ assert.equal(await context.normalizeIncidentPhoto(camera),jpeg);
+ assert.deepEqual(nativeCalls,['camera.HEIC']);
 });
