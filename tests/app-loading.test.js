@@ -38,11 +38,11 @@ test('late observation response from the previous project cannot replace active 
  pending.get('b')({data:[{id:'b-row',project_id:'b'}]});await active;pending.get('a')({data:[{id:'a-row',project_id:'a'}]});await previous;
  assert.deepEqual(state.observations.map(row=>row.id),['b-row']);assert.deepEqual(filters.map(item=>item.value),['a','b']);
 });
-test('date formatting remains identical in both languages while reusing formatters',()=>{
+test('date formatting stays in English regardless of legacy language and reuses the formatter',()=>{
  const state={lang:'en'},context=vm.createContext({state,Intl,Date});
  vm.runInContext(source.slice(source.indexOf('const dateFormatters='),source.indexOf('const localDateKey='))+'\nglobalThis.formatDate=fmt;globalThis.formatterCount=()=>dateFormatters.size;',context);
- for(const lang of ['en','es']){state.lang=lang;const value='2026-09-30T19:00:00Z';const expected=new Intl.DateTimeFormat(lang==='es'?'es-US':'en-US',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value));for(let i=0;i<100;i++)assert.equal(context.formatDate(value),expected)}
- assert.equal(context.formatterCount(),2);assert.equal(context.formatDate(null),'');
+ for(const lang of ['en','es']){state.lang=lang;const value='2026-09-30T19:00:00Z';const expected=new Intl.DateTimeFormat('en-US',{dateStyle:'medium',timeStyle:'short'}).format(new Date(value));for(let i=0;i<100;i++)assert.equal(context.formatDate(value),expected)}
+ assert.equal(context.formatterCount(),1);assert.equal(context.formatDate(null),'');
 });
 
 test('daily JHA revision query starts before evidence image downloads, preserving PDF content',()=>{

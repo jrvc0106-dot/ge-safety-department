@@ -10,7 +10,7 @@ export default async function handler(req,res){
  if(!url||!anon)return respond(res,503,{error:'Support authentication unavailable'});
  let user;
  try{const r=await fetch(url+'/auth/v1/user',{headers:{Authorization:token,apikey:anon},signal:AbortSignal.timeout(7000)});if(!r.ok)return respond(res,401,{error:'Sign in again'});user=await r.json();if(!user?.id)return respond(res,401,{error:'Sign in required'})}catch{return respond(res,503,{error:'Cannot verify session'})}
- const b=req.body&&typeof req.body==='object'?req.body:{},lang=b.lang==='en'?'en':'es',message=String(b.message||'').trim();
+ const b=req.body&&typeof req.body==='object'?req.body:{},lang='en',message=String(b.message||'').trim();
  if(!message||message.length>2500)return respond(res,400,{error:'Question must be 1–2500 characters'});
  const now=Date.now(),history=(hits.get(user.id)||[]).filter(x=>now-x<60000);
  if(history.length>=8)return respond(res,429,{error:lang==='es'?'Demasiadas consultas. Espera un minuto.':'Too many requests. Wait one minute.'});

@@ -69,7 +69,7 @@ test('Safety Director can request AI findings through the authorized RPC',async(
      select(){return chain},eq(){return chain},
      order(){return table==='projects'?Promise.resolve({data:[{id:'p1',name:'Jobsite 1',status:'active'}]}):chain},
      maybeSingle(){return Promise.resolve({data:{project_id:'p1',cadence:'weekly',enabled:true}})},
-     limit(){return Promise.resolve({data:[{id:'r1',metrics:{current:{observations:{count:1}},previous:{}},computed_at:'2026-10-21T00:00:00Z',ai_status:'complete'}]})}
+     limit(){return Promise.resolve({data:[{id:'r1',metrics:{insight_language:'en',current:{observations:{count:1}},previous:{}},computed_at:'2026-10-21T00:00:00Z',ai_status:'complete'}]})}
     };return chain;
    },
    rpc(name,args){calls.push({name,args});return Promise.resolve({data:[{title:'Finding A',summary:'Director-only conclusion',question:'Review?'}],error:null})}

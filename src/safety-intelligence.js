@@ -1,4 +1,4 @@
-import {createSafetyIntelligencePdf,safetyPdfFilename,reportCoverageAssessment} from './safety-intelligence-report.js';
+import {createSafetyIntelligencePdf,safetyPdfFilename,reportCoverageAssessment,hasEnglishSafetyInsights} from './safety-intelligence-report.js';
 /** Read-only Safety Intelligence dashboard; only director/admin may change cadence. */
 export const safetyTrendTotal = entries => Object.values(entries||{}).reduce((n,v)=>n+Number(v?.count||0),0);
 export const safetyTrendDelta = (current,previous) => Number(current||0)-Number(previous||0);
@@ -34,7 +34,7 @@ export function mountSafetyIntelligence({db,profile,projectId,tr}){
  const body=el('div','si-body');
  card.append(header,controls,status,body);
  let selectedProject=projectId,projects=[],renderSerial=0;
- const date=v=>v?new Date(v).toLocaleDateString(undefined,{year:'numeric',month:'short',day:'numeric'}):'—';
+ const date=v=>v?new Date(v).toLocaleDateString('en-US',{year:'numeric',month:'short',day:'numeric'}):'—';
  const setStatus=(text,warning=false)=>{status.textContent=text;status.classList.toggle('si-warning',warning)};
  const metric=(label,value,subtitle='')=>{
   const box=el('div','si-metric');box.append(el('span','si-metric-label',label),el('strong','si-metric-value',String(value)),el('small','si-metric-note',subtitle));return box;
@@ -71,13 +71,13 @@ export function mountSafetyIntelligence({db,profile,projectId,tr}){
   if(canViewFindings){
   const ai=el('div','si-insights');
   ai.append(el('h3','',t('AI findings','Conclusiones de IA')));
-  if(run.ai_status==='complete'&&Array.isArray(run.insights)&&run.insights.length){
+  if(hasEnglishSafetyInsights(run)&&run.ai_status==='complete'&&Array.isArray(run.insights)&&run.insights.length){
    for(const entry of run.insights){
     const item=el('div','si-insight');
     item.append(el('strong','',entry.title),el('p','',entry.summary),el('small','',t('Review: ','Revisar: ')+entry.question));ai.append(item);
    }
   }else{
-   ai.append(el('p','si-empty',run.ai_status==='unavailable'?
+   ai.append(el('p','si-empty',run.ai_status==='complete'&&!hasEnglishSafetyInsights(run)?'English AI findings will appear after the next scheduled analysis.':run.ai_status==='unavailable'?
     t('The statistics were saved, but AI could not complete this analysis. The system will retry automatically.','Las estadísticas se guardaron, pero la IA no pudo completar el análisis. El sistema reintentará automáticamente.'):
     t('Not enough reports this period for reliable AI findings.','No hay suficientes registros en este período para conclusiones confiables de IA.')));
   }
