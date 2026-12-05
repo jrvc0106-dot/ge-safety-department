@@ -12,7 +12,7 @@ function setup({archiveFails=false,canShare=false,userAgent='test-browser'}={}){
  const blob=mockValidPdf('JHA');
  const canvas={width:800,height:9000};
  const worker={set(){return this},from(){return this},toContainer(){return this},toCanvas(){return this},get(key){return Promise.resolve(key==='container'?{scrollWidth:800,scrollHeight:9000}:key==='overlay'?{remove(){}}:canvas)},outputPdf(){return Promise.resolve(blob)}};
- const context=vm.createContext({nativeReportArchiveAvailable:()=>false,isValidPdfBlob,protectPdfReportLogos,validatePdfEvidenceImages,Blob,File,reservePdfDestination,savePdfToDevice,fileShareSupported,openLocalReport:async()=>true,console:{warn(){}},URL:{createObjectURL:()=> 'blob:pdf',revokeObjectURL(){}},setTimeout(){},window:{open:()=>null},navigator:{userAgent,canShare:()=>canShare,share:input=>{shares.push(input);return Promise.resolve()}},document:{querySelector:selector=>selector==='article.report'?report:selector==='.pdf-save'?null:button,createElement:()=>({click(){downloads.push(true)},remove(){}}),body:{appendChild(){}}},tr:en=>en,db:{functions:{invoke:async()=>({data:{enabled:false}})}},recordPerformanceMetric:(_db,event)=>{metrics.push(event);return Promise.resolve()},performance:{now:()=>100},confirmAction:(...args)=>messages.push(args),error:err=>messages.push([err.message,'error']),currentReportIdentity:()=>({projectId:'original'}),reportPdfFilename:()=> 'JHA.pdf',waitForReportImages:async()=>{},mockRenderPdf:async()=>blob,registerFinalReport:async()=>{if(archiveFails)throw Error('Cloud offline')}});
+ const context=vm.createContext({nativeReportArchiveAvailable:()=>false,isValidPdfBlob,protectPdfReportLogos,validatePdfEvidenceImages,Blob,File,reservePdfDestination,savePdfToDevice,fileShareSupported,openLocalReport:async()=>true,console:{warn(){}},URL:{createObjectURL:()=> 'blob:pdf',revokeObjectURL(){}},setTimeout(){},window:{open:()=>null},navigator:{userAgent,canShare:()=>canShare,share:input=>{shares.push(input);return Promise.resolve()}},document:{querySelector:selector=>selector==='article.report'?report:null,createElement:()=>({click(){downloads.push(true)},remove(){}}),body:{appendChild(){}}},tr:en=>en,db:{functions:{invoke:async()=>({data:{enabled:false}})}},recordPerformanceMetric:(_db,event)=>{metrics.push(event);return Promise.resolve()},performance:{now:()=>100},confirmAction:(...args)=>messages.push(args),error:err=>messages.push([err.message,'error']),currentReportIdentity:()=>({projectId:'original'}),reportPdfFilename:()=> 'JHA.pdf',waitForReportImages:async()=>{},mockRenderPdf:async()=>blob,registerFinalReport:async()=>{if(archiveFails)throw Error('Cloud offline')}});
  const helpers=source.slice(source.indexOf('const preparedReportPdfs='),source.indexOf('async function normalizeReportImage'));
  const actions=source.slice(source.indexOf('async function buildReportPdf('),source.indexOf('function installReportDocumentActions()')).replace("await import('./pdf-export.js')",'({renderPaginatedPdf:mockRenderPdf})');
  vm.runInContext(helpers+'\n'+actions,context);
@@ -230,12 +230,12 @@ test('Employee Medical Follow-up exposes Download PDF and Share PDF actions',()=
  const buttons={'.pdf-view':{},'.pdf-download':{},'.pdf-share':{}};
  const actions={innerHTML:'',className:'',querySelector:selector=>actions.innerHTML.includes(selector.slice(1))?buttons[selector]:null};
  const attached=[];
- const context=vm.createContext({state:{page:'safetyToolReport'},document:{querySelector:selector=>selector==='article.report'?report:selector==='.report-actions'?bar:null,createElement:()=>actions},tr:x=>x,runPdfAction(){},attachJhaPdfActions:(installed,tracked)=>attached.push({installed,tracked}),window:{},setTimeout});
+ const context=vm.createContext({state:{page:'safetyToolReport'},document:{querySelector:selector=>selector==='article.report'?report:selector==='.report-actions'?bar:null,createElement:()=>actions},tr:x=>x,runPdfAction(){},attachJhaPdfActions:(installed,tracked,options)=>attached.push({installed,tracked,options}),window:{},setTimeout});
  const start=source.indexOf('function installReportDocumentActions()'),end=source.indexOf('const reportActionObserver=');
  vm.runInContext('let activeJhaPdfReport=null;'+source.slice(start,end),context);
  context.installReportDocumentActions();
  assert.match(actions.innerHTML,/pdf-download/);assert.match(actions.innerHTML,/pdf-share/);
- assert.ok(buttons['.pdf-download'].onclick);assert.ok(buttons['.pdf-share'].onclick);
+ assert.equal(actions.querySelector('.pdf-view'),null);assert.equal(attached[0].installed,actions);assert.equal(typeof attached[0].options.run,'function');
  assert.equal(attached[0].tracked,report);
 });
 
