@@ -345,3 +345,35 @@ test('a PDF prepared after navigating away cannot open a stale preview',async()=
  assert.equal(preview.location.href,'about:blank');
  assert.equal(t.downloads.length,0);
 });
+
+
+test('newly finalized JHA preflight is scoped to matching project, user and report in every jobsite',()=>{
+ const t=setup();
+ t.report.dataset={};
+ t.context.state.detail='walk-1';
+ for(const project of ['domus2','crossings','rivage']){
+  t.context.state.project=project;
+  t.context.state.newWalkPdf={id:'walk-1',projectId:project,userId:'user-1'};
+  assert.equal(t.context.shouldPrepareNewDomusJha(t.report),true);
+  assert.equal(t.context.state.newWalkPdf,undefined);
+  assert.equal(t.context.shouldPrepareNewDomusJha(t.report),false);
+ }
+ t.context.state.newWalkPdf={id:'walk-1',projectId:'another-project',userId:'user-1'};
+ assert.equal(t.context.shouldPrepareNewDomusJha(t.report),false);
+ t.context.state.newWalkPdf={id:'walk-1',projectId:'rivage',userId:'another-user'};
+ assert.equal(t.context.shouldPrepareNewDomusJha(t.report),false);
+ t.context.state.newWalkPdf={id:'walk-1',projectId:'rivage',userId:'user-1'};
+ t.report.dataset.jhaEvidenceMissing='true';
+ assert.equal(t.context.shouldPrepareNewDomusJha(t.report),false);
+});
+for(const action of ['download','share'])test(`explicitly expired activation defers cold PDF ${action} fallback until next tap`,async()=>{
+ const t=setup({canShare:false});
+ t.context.navigator.userActivation={isActive:false};
+ await t.context.runPdfAction(action,t.button);
+ assert.equal(t.downloads.length,0);
+ assert.ok(t.context.preparedReportPdf(t.report,true));
+ t.context.navigator.userActivation={isActive:true};
+ await t.context.runPdfAction(action,t.button);
+ assert.equal(t.downloads.length,1);
+ assert.equal(t.button.disabled,false);
+});
