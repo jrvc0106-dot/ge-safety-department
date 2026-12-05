@@ -31,7 +31,7 @@ export function createExpiringRequestCache({ttl=8000,limit=2,now=Date.now}={}){
     if(result?.error)throw result.error;
     if(entries.get(key)===entry){entry.pending=false;entry.expires=now()+ttl}
     return result;
-   },error=>{if(entries.get(key)===entry)entries.delete(key);throw error});
+   }).catch(error=>{if(entries.get(key)===entry)entries.delete(key);throw error});
    entries.delete(key);entries.set(key,entry);trim();
    return entry.promise;
   },
