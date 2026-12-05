@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createTaskQueue} from '../src/image-cache.js';
+import {createTaskQueue,createImageCache} from '../src/image-cache.js';
 
 test('photo queue respects concurrency and preserves results',async()=>{
  const run=createTaskQueue(2),releases=[];
@@ -28,3 +28,11 @@ test('photo queue continues after failure and normalizes invalid concurrency',as
  assert.equal(await run(async()=>42),42);
  await assert.rejects(run(null),TypeError);
 });
+
+ test('image cache normalizes invalid limits and preserves active blob URLs',async()=>{
+ const revoked=[],cache=createImageCache({limit:-1,revoke:url=>revoked.push(url)});
+ await cache.get('first',async()=>'blob:first');await cache.get('second',async()=>'blob:second');
+ await Promise.resolve();assert.equal(cache.size,1);
+ cache.collect(new Set(['blob:first']));assert.deepEqual(revoked,[]);
+ cache.collect();assert.deepEqual(revoked,['blob:first']);
+ });
