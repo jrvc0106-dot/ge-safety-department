@@ -949,7 +949,7 @@ async function runPdfAction(action,button){
     // Browser user activation may expire during the first high-quality render.
     // A second tap uses the cached validated PDF synchronously.
     if(action==='download'){
-      if(navigator.userActivation?.isActive){
+      if(navigator.userActivation?.isActive!==false){
         downloadReportPdf(blob,filename);
         confirmAction(tr('PDF ready. Download started: ','PDF listo. Descarga iniciada: ')+filename);
         return;
@@ -978,7 +978,7 @@ async function runPdfAction(action,button){
     if(action==='share'){
       const file=new File([blob],filename,{type:'application/pdf'});
       if(!navigator.share||!navigator.canShare?.({files:[file]})){
-        if(navigator.userActivation?.isActive){
+        if(navigator.userActivation?.isActive!==false){
           downloadReportPdf(blob,filename);
           confirmAction(tr('PDF download started. Attach this file in your email or messaging app to share it.','Descarga del PDF iniciada. Adjunte este archivo en su correo o aplicación de mensajes para compartirlo.'));
           return;
@@ -1020,10 +1020,9 @@ async function runPdfAction(action,button){
     if(shareButton&&report&&preparedReportPdf(report,true))shareButton.textContent='↗ '+tr('Share PDF now','Compartir PDF ahora');
   }
 }
-const DOMUS2_PROJECT_ID='cf784e8e-2367-4efc-bb9b-d5e4016fa115';
 function shouldPrepareNewDomusJha(report){
  const pending=state.newWalkPdf;
- if(!pending||state.page!=='safetyWalkReport'||state.project!==DOMUS2_PROJECT_ID||
+ if(!pending||state.page!=='safetyWalkReport'||
    pending.id!==state.detail||pending.projectId!==state.project||pending.userId!==state.profile?.id||
    report.dataset.jhaEvidenceMissing==='true')return false;
  delete state.newWalkPdf;
