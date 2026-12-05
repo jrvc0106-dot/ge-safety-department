@@ -411,7 +411,6 @@ async function enableAutoDraft(form,type,key='default'){
  };
  form.addEventListener('input',schedule);
  form.addEventListener('change',schedule);
- form.addEventListener('focusin',schedule);
  form.addEventListener('change',e=>{if(jhaPhotoController(form)||e.target?.type!=='file'||!e.target.files?.length||form.dataset.autoDraft!=='true')return;
   const uploadKey=formDraftKey(form,type,key)+':'+e.target.name,previous=draftUploads.get(uploadKey)||Promise.resolve();
   const input={name:e.target.name,files:[...e.target.files]};
@@ -426,6 +425,7 @@ async function enableAutoDraft(form,type,key='default'){
  let restored=false;
  try{restored=await restoreDraft(form,type,key)}
  finally{form.inert=false}
+ if(!restored&&type==='incident')setDraftStatus(form,tr('Draft ready','Borrador listo'),'ready');
  form.dataset.autoDraft='true';
  if(form.querySelector('input[type=file][name]'))attachJhaPhotos(form,{
   list:name=>(draftFileState.get(formDraftKey(form,type,key))||{})[name]||[],
@@ -1071,7 +1071,7 @@ function installReportDocumentActions(){
    };
    bar.appendChild(remove);
   }
-  const prepareOnOpen=report.dataset?.toolKind==='toolbox'||shouldPrepareNewDomusJha(report);
+  const prepareOnOpen=report.dataset?.toolKind==='toolbox'||(state.newWalkPdf&&shouldPrepareNewDomusJha(report));
   {activeJhaPdfReport=report;attachJhaPdfActions(actions,report,{
     run:runPdfAction,
     warm:()=>ensurePdfExporter(),
