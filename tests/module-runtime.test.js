@@ -102,7 +102,7 @@ for(const checklistStatus of ['safe','unsafe']) test('JHA saves '+checklistStatu
    getSession:async()=>({data:{session:expired?{...activeSession,expires_at:1}:activeSession}}),
    refreshSession:async()=>{renewals++;return {data:{session:activeSession}}}
   },from(table){let payload;const q={insert(value){assert.equal(renewals,Number(expired));payload=value;calls.push({table,payload});return q},update(value){payload=value;calls.push({table,payload,update:true});return q},eq(column,value){filters.push({table,column,value});return q},select(){return q},single:async()=>{await save.promise;return {data:{id:'walk'}}},then(resolve,reject){return Promise.resolve({data:table==='daily_safety_walk_items'?payload.map(item=>({id:'item-'+item.sort_order,sort_order:item.sort_order})).reverse():null,error:null}).then(resolve,reject)}};return q},storage:{from:()=>({upload:async path=>{paths.push(path);return {}},remove:async()=>({})})}};
-  const context=vm.createContext({error(){},reportApprovals,reportSignaturesReport,mountReportSignatures(){},attachAggregateSignatures:async()=>{},enableAutoDraft(){},clearDraft(){},confirmAction(){},state,db,document:{querySelector:()=>form},SAFETY_WALK_ITEMS:items,jhaSignatureFields,jhaApprovals,attachDailyReportBulkStatus(){},attachJhaSignatures(){},attachJhaReview(){},frame(){},tr:x=>x,esc:x=>x,fmt:()=>'',FormData:class{get(name){return name==='jha_safety_name'?'Safety A':name==='jha_superintendent_name'?'Superintendent B':name==='jha_safety_signature'?'[[[0.1,0.2],[0.4,0.5]]]':name==='jha_superintendent_signature'?'[[[0.6,0.7]]]':name==='overall_status'?'safe':name.startsWith('status_')?checklistStatus:''}},draftFilesFor:async(_,__,___,name)=>name==='photos_2'?[{type:'image/jpeg',size:10,name:'photo.jpg'}]:[],captureJobsiteWeather:()=>weather.promise,normalizeReportImage:async file=>file,normalizeJhaPhoto:async file=>file,optimizeJhaPhoto:async file=>file,uploadJhaPhotoBatch,crypto:{randomUUID:()=> 'uuid'},clearDraft:async(...args)=>assert.equal(args[2],form),savedAction(){},navigate:(...args)=>redirects.push(args),error:err=>errors.push(err)});
+  const context=vm.createContext({error(){},reportApprovals,reportSignaturesReport,mountReportSignatures(){},attachAggregateSignatures:async()=>{},enableAutoDraft(){},clearDraft(){},confirmAction(){},state,db,DOMUS2_PROJECT_ID:'domus-2-test',document:{querySelector:()=>form},SAFETY_WALK_ITEMS:items,jhaSignatureFields,jhaApprovals,attachDailyReportBulkStatus(){},attachJhaSignatures(){},attachJhaReview(){},frame(){},tr:x=>x,esc:x=>x,fmt:()=>'',FormData:class{get(name){return name==='jha_safety_name'?'Safety A':name==='jha_superintendent_name'?'Superintendent B':name==='jha_safety_signature'?'[[[0.1,0.2],[0.4,0.5]]]':name==='jha_superintendent_signature'?'[[[0.6,0.7]]]':name==='overall_status'?'safe':name.startsWith('status_')?checklistStatus:''}},draftFilesFor:async(_,__,___,name)=>name==='photos_2'?[{type:'image/jpeg',size:10,name:'photo.jpg'}]:[],captureJobsiteWeather:()=>weather.promise,normalizeReportImage:async file=>file,normalizeJhaPhoto:async file=>file,optimizeJhaPhoto:async file=>file,uploadJhaPhotoBatch,crypto:{randomUUID:()=> 'uuid'},clearDraft:async(...args)=>assert.equal(args[2],form),savedAction(){},navigate:(...args)=>redirects.push(args),error:err=>errors.push(err)});
   vm.runInContext('let renderRevision=0;'+fn('captureView')+'\n'+fn('safetyWalk'),context);await context.safetyWalk();const pending=form.onsubmit({preventDefault(){},target:form});await tick();state.project='job-b';state.page='home';weather.resolve({condition_code:1});save.resolve();await pending;await tick();
   assert.deepEqual(errors,[]);const saved=calls.find(x=>x.table==='daily_safety_walks'&&!x.update).payload;assert.equal(saved.project_id,'job-a');assert.equal(saved.weather_snapshot,null);assert.equal(saved.approvals.safety.name,'Safety A');assert.equal(saved.approvals.superintendent.name,'Superintendent B');assert.deepEqual(saved.approvals.safety.strokes,[[[.1,.2],[.4,.5]]]);assert.deepEqual(saved.approvals.superintendent.strokes,[[[.6,.7]]]);const checklist=calls.filter(x=>x.table==='daily_safety_walk_items');assert.equal(checklist.length,1);assert.equal(checklist[0].payload.length,40);assert.equal(saved.overall_status,'safe');assert.ok(checklist[0].payload.every(item=>item.status===checklistStatus));assert.equal(button.disabled,false);assert.equal(form.dataset.submitting,undefined);assert.equal(paths.length,1);assert.ok(paths[0].startsWith('walk/item-2/'));assert.deepEqual(redirects,[]);
   const lateUpdate=calls.find(x=>x.table==='daily_safety_walks'&&x.update);assert.deepEqual(lateUpdate.payload.weather_snapshot,{condition_code:1});assert.ok(filters.some(x=>x.table==='daily_safety_walks'&&x.column==='id'&&x.value==='walk'));assert.ok(filters.some(x=>x.table==='daily_safety_walks'&&x.column==='project_id'&&x.value==='job-a'));
@@ -198,4 +198,27 @@ test('automatic PDF preparation applies once to the newly saved Domus2 JHA and i
  assert.equal(context.shouldPrepareNewDomusJha({dataset:{jhaEvidenceMissing:'true'}}),false);
  assert.equal(context.shouldPrepareNewDomusJha({dataset:{}}),true);
  assert.equal(context.shouldPrepareNewDomusJha({dataset:{}}),false);
+});
+
+for(const scenario of ['missing signature','offline','changed account'])test('Domus2 JHA preserves the draft on '+scenario,async()=>{
+ const project='domus-2-test',button={disabled:false},form={dataset:{},querySelector:()=>button};
+ const state={profile:{id:'safety-user',role:'safety'},session:{user:{id:'safety-user'}},project,projects:[{id:project}]};
+ const errors=[];let drafts=0,writes=0;
+ const context=vm.createContext({
+  state,DOMUS2_PROJECT_ID:project,SAFETY_WALK_ITEMS:[],captureView:()=>()=>true,
+  navigator:{onLine:scenario!=='offline'},frame(){},tr:x=>x,esc:x=>x,fmt:()=>'',document:{querySelector:()=>form},
+  jhaSignatureFields,attachDailyReportBulkStatus(){},attachJhaSignatures(){},attachJhaReview(){},captureJobsiteWeather:async()=>null,
+  FormData:class{},jhaApprovals:()=>({safety:{name:'Assigned Safety',strokes:[[[.2,.2]]]},superintendent:{name:'Site Superintendent',strokes:scenario==='missing signature'?[]:[[[.4,.4]]]}}),
+  persistDraft:async()=>{drafts++},
+  db:{auth:{getSession:async()=>({data:{session:{user:{id:'safety-user'},expires_at:1}}}),
+   refreshSession:async()=>({data:{session:{user:{id:'different-user'}}}})},from(){writes++;throw Error('Unexpected database write')}},
+  error:cause=>errors.push(cause.message),console
+ });
+ vm.runInContext(fn('safetyWalk'),context);await context.safetyWalk();
+ await form.onsubmit({preventDefault(){},target:form});
+ assert.equal(writes,0);
+ assert.equal(drafts,scenario==='offline'?1:0);
+ assert.equal(button.disabled,false);
+ assert.equal(form.dataset.submitting,undefined);
+ assert.match(errors[0],scenario==='offline'?/Reconnect/:scenario==='changed account'?/account changed/:/Jobsite Superintendent/);
 });
