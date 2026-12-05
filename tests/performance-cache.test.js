@@ -74,3 +74,10 @@ test('cache prefers in-flight requests over completed entries when capacity is f
  finish({count:3});
  assert.equal((await duplicate).count,3);
 });
+
+ test('resolved server errors are evicted and retried immediately',async()=>{
+ const cache=createExpiringRequestCache();let calls=0;
+ await assert.rejects(cache.get('badge',async()=>{calls++;return {error:Error('server rejected')}}),/server rejected/);
+ assert.equal(cache.size,0);
+ assert.equal((await cache.get('badge',async()=>({count:++calls}))).count,2);
+ });
