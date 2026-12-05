@@ -988,7 +988,7 @@ async function runPdfAction(action,button){
       }
       // Safari may expire activation during a long first render. Share immediately
       // when it is still valid; otherwise keep the prepared file for the next tap.
-      if(navigator.userActivation?.isActive!==false){
+      if(navigator.userActivation?.isActive===true){
         try{
           await navigator.share({title:(report.querySelector('h1')?.textContent||'G&E Safety Report').trim(),files:[file]});
           confirmAction(tr('Sharing completed in the selected app.','Se completó la acción de compartir en la aplicación seleccionada.'));return;
@@ -1016,8 +1016,8 @@ async function runPdfAction(action,button){
     if(action==='view'&&button&&report&&preparedReportPdf(report,true))button.textContent='◉ '+tr('View PDF now','Ver PDF ahora');
     const downloadButton=document.querySelector('.pdf-document-actions .pdf-download');
     if(downloadButton&&downloadButton!==button&&report&&preparedReportPdf(report,true))downloadButton.textContent='↓ '+tr('Download PDF','Descargar PDF');
-    const shareButton=document.querySelector('.pdf-share');
-    if(shareButton&&shareButton!==button&&report&&preparedReportPdf(report,true))shareButton.textContent='↗ '+tr('Share PDF now','Compartir PDF ahora');
+    const shareButton=action==='share'&&button?button:document.querySelector('.pdf-share');
+    if(shareButton&&report&&preparedReportPdf(report,true))shareButton.textContent='↗ '+tr('Share PDF now','Compartir PDF ahora');
   }
 }
 const DOMUS2_PROJECT_ID='cf784e8e-2367-4efc-bb9b-d5e4016fa115';
