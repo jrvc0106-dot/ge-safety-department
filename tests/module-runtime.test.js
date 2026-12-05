@@ -184,3 +184,18 @@ test('shared report normalization uses local HEIC decoding before remote convers
  assert.equal(await context.normalizeReportImage(heic),jpeg);
  assert.deepEqual(calls,['tablet.HEIC']);
 });
+
+test('automatic PDF preparation applies once to the newly saved Domus2 JHA and its creator',()=>{
+ const project='cf784e8e-2367-4efc-bb9b-d5e4016fa115';
+ const pending={id:'walk',projectId:project,userId:'safety'};
+ const state={page:'safetyWalkReport',detail:'walk',project,profile:{id:'another-safety'},newWalkPdf:pending};
+ const context=vm.createContext({state,DOMUS2_PROJECT_ID:project});
+ vm.runInContext(fn('shouldPrepareNewDomusJha'),context);
+ assert.equal(context.shouldPrepareNewDomusJha({dataset:{}}),false);
+ state.profile.id='safety';state.project='another-project';
+ assert.equal(context.shouldPrepareNewDomusJha({dataset:{}}),false);
+ state.project=project;
+ assert.equal(context.shouldPrepareNewDomusJha({dataset:{jhaEvidenceMissing:'true'}}),false);
+ assert.equal(context.shouldPrepareNewDomusJha({dataset:{}}),true);
+ assert.equal(context.shouldPrepareNewDomusJha({dataset:{}}),false);
+});

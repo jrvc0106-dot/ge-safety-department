@@ -1020,6 +1020,15 @@ async function runPdfAction(action,button){
     if(shareButton&&report&&preparedReportPdf(report,true))shareButton.textContent='↗ '+tr('Share PDF now','Compartir PDF ahora');
   }
 }
+const DOMUS2_PROJECT_ID='cf784e8e-2367-4efc-bb9b-d5e4016fa115';
+function shouldPrepareNewDomusJha(report){
+ const pending=state.newWalkPdf;
+ if(!pending||state.page!=='safetyWalkReport'||state.project!==DOMUS2_PROJECT_ID||
+   pending.id!==state.detail||pending.projectId!==state.project||pending.userId!==state.profile?.id||
+   report.dataset.jhaEvidenceMissing==='true')return false;
+ delete state.newWalkPdf;
+ return true;
+}
 function installReportDocumentActions(){
   const report=document.querySelector('article.report');if(!report)return;
   let bar=document.querySelector('.report-actions');
@@ -1062,6 +1071,7 @@ function installReportDocumentActions(){
    };
    bar.appendChild(remove);
   }
+  const prepareOnOpen=report.dataset?.toolKind==='toolbox'||shouldPrepareNewDomusJha(report);
   {activeJhaPdfReport=report;attachJhaPdfActions(actions,report,{
     run:runPdfAction,
     warm:()=>ensurePdfExporter(),
@@ -1069,7 +1079,7 @@ function installReportDocumentActions(){
     scheduleIdle:task=>{if(report.dataset?.toolKind==='toolbox')setTimeout(task,0);else if(window.requestIdleCallback)window.requestIdleCallback(task,{timeout:1500});else setTimeout(task,250)},
     nextTurn:()=>new Promise(resolve=>setTimeout(resolve,0)),
     progressText:(page,total)=>tr('Preparing PDF… ','Preparando PDF… ')+page+'/'+total,
-    prepare:report.dataset?.toolKind==='toolbox'?()=>buildReportPdf(true):null,
+    prepare:prepareOnOpen?()=>buildReportPdf(true):null,
     statusText:{
      preparing:tr('Preparing the final PDF…','Preparando el PDF final…'),
      ready:tr('PDF ready','PDF listo'),
@@ -2225,7 +2235,10 @@ async function safetyWalk(){const formProjectId=state.project,formUserId=state.p
  onStored:path=>uploaded.push(path),
  tooLargeError:()=>Error(tr('This JHA photo is larger than 10 MB after processing.','Esta foto del JHA supera los 10 MB después de procesarse.')),
  concurrency:3
-});await clearDraft('daily_safety_walk','default',form).catch(err=>console.warn('Saved JHA draft cleanup failed',err));savedAction('Daily report / JHA saved.','Reporte diario / JHA guardado.');viewCurrent()&&navigate('safetyWalkReport',walkId)}catch(err){if(uploaded.length)await db.storage.from('daily-safety-walks').remove(uploaded);if(walkId)await db.from('daily_safety_walks').delete().eq('id',walkId);error(err)}finally{b.disabled=false}}catch(err){error(err)}finally{delete form.dataset.submitting;b.disabled=false}};
+});await clearDraft('daily_safety_walk','default',form).catch(err=>console.warn('Saved JHA draft cleanup failed',err));savedAction('Daily report / JHA saved.','Reporte diario / JHA guardado.');if(viewCurrent()){
+ state.newWalkPdf={id:walkId,projectId:formProjectId,userId:formUserId};
+ navigate('safetyWalkReport',walkId)
+}}catch(err){if(uploaded.length)await db.storage.from('daily-safety-walks').remove(uploaded);if(walkId)await db.from('daily_safety_walks').delete().eq('id',walkId);error(err)}finally{b.disabled=false}}catch(err){error(err)}finally{delete form.dataset.submitting;b.disabled=false}};
 }
 async function safetyWalkReport(){const viewCurrent=captureView();const id=state.detail;if(!id)return navigate('home',null,{replace:true});const q=await db.from('daily_safety_walks').select('*,creator:profiles!daily_safety_walks_created_by_fkey(name,email),items:daily_safety_walk_items(*,photos:daily_safety_walk_photos(id,path,kind))').eq('id',id).eq('project_id',state.project).single();if(!viewCurrent())return;if(q.error)return error(q.error);const w=q.data,project=state.projects.find(p=>p.id===w.project_id)||{},items=[...(w.items||[])].sort((a,b)=>a.sort_order-b.sort_order);const revisionPromise=db.from('report_documents').select('version').eq('report_type','daily_safety_walk').eq('source_id',w.id).order('version',{ascending:false}).limit(1);await Promise.all(items.map(async item=>{
  const photos=item.photos||[];
