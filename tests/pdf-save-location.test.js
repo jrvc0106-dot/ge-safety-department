@@ -56,9 +56,9 @@ test('damaged or empty PDF bytes are rejected before a file can be shared or sav
  await assert.rejects(savePdfToDevice(new Blob(['bad']), 'bad.pdf',{nav:{},download:()=>{throw Error('called')}}),/incomplete/);
 });
 
-test('Save PDF remains in editor but Report Center has exactly two PDF actions',()=>{
+test('Final report bar exposes Download and Share while Report Center retains View and Download',()=>{
  const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
- assert.match(main,/class="secondary pdf-save"/);
+ const finalBar=main.slice(main.indexOf('function installReportDocumentActions()'),main.indexOf('const reportActionObserver='));assert.doesNotMatch(finalBar,/class="secondary pdf-save"|class="secondary pdf-view"/);assert.match(finalBar,/class="pdf-download"/);assert.match(finalBar,/class="secondary pdf-share"/);
  assert.match(main,/actions\.append\(add\('view'\),add\('download'\)\)/);
  assert.match(main,/className='report-compact-actions'/);
  assert.doesNotMatch(main,/actionGrid\.append\(add\('view'\),add\('download'\),add\('save'\)\)/);

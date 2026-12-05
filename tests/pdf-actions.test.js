@@ -140,7 +140,7 @@ test('recovering an expired image does not falsely invalidate the finished PDF',
  const prepared=await t.context.buildReportPdf(true);assert.ok(prepared.blob.size);assert.equal(prepared.snapshot,t.report.innerHTML);
 });
 test('JHA first preview prepares in the app without opening about:blank, then opens the ready PDF synchronously',async()=>{
- const t=setup(),opened=[];t.report.dataset={pdfViewMode:'ready-first'};const query=t.context.document.querySelector;t.context.document.querySelector=selector=>selector==='.pdf-share'?{textContent:''}:query(selector);t.context.window.open=url=>{opened.push(url);return {opener:{},closed:false}};
+ const t=setup(),opened=[];t.report.dataset={pdfViewMode:'ready-first'};const query=t.context.document.querySelector;t.context.document.querySelector=selector=>['.pdf-share','.pdf-document-actions .pdf-download'].includes(selector)?{textContent:''}:query(selector);t.context.window.open=url=>{opened.push(url);return {opener:{},closed:false}};
  await t.context.runPdfAction('view',t.button);assert.deepEqual(opened,[]);assert.match(t.button.textContent,/View PDF now/);assert.ok(t.context.preparedReportPdf(t.report,true));
  const pending=t.context.runPdfAction('view',t.button);assert.deepEqual(opened,['blob:pdf']);await pending;assert.equal(t.button.disabled,false);
 });
@@ -230,7 +230,7 @@ test('Employee Medical Follow-up exposes Download PDF and Share PDF actions',()=
  const buttons={'.pdf-view':{},'.pdf-download':{},'.pdf-share':{}};
  const actions={innerHTML:'',className:'',querySelector:selector=>actions.innerHTML.includes(selector.slice(1))?buttons[selector]:null};
  const attached=[];
- const context=vm.createContext({state:{page:'safetyToolReport'},document:{querySelector:selector=>selector==='article.report'?report:selector==='.report-actions'?bar:null,createElement:()=>actions},tr:x=>x,runPdfAction(){},attachJhaPdfActions:(installed,tracked)=>attached.push({installed,tracked}),window:{},setTimeout});
+ const context=vm.createContext({state:{page:'safetyToolReport'},document:{querySelector:selector=>selector==='article.report'?report:selector==='.report-actions'?bar:null,createElement:()=>actions},tr:x=>x,runPdfAction(){},attachJhaPdfActions:(installed,tracked,options)=>{for(const action of ['download','share']){const b=installed.querySelector('.pdf-'+action);b.onclick=()=>options.run(action,b)}attached.push({installed,tracked})},window:{},setTimeout});
  const start=source.indexOf('function installReportDocumentActions()'),end=source.indexOf('const reportActionObserver=');
  vm.runInContext('let activeJhaPdfReport=null;'+source.slice(start,end),context);
  context.installReportDocumentActions();
@@ -344,4 +344,36 @@ test('a PDF prepared after navigating away cannot open a stale preview',async()=
  assert.equal(preview.closed,true);
  assert.equal(preview.location.href,'about:blank');
  assert.equal(t.downloads.length,0);
+});
+
+
+test('newly finalized JHA preflight is scoped to matching project, user and report in every jobsite',()=>{
+ const t=setup();
+ t.report.dataset={};
+ t.context.state.detail='walk-1';
+ for(const project of ['domus2','crossings','rivage']){
+  t.context.state.project=project;
+  t.context.state.newWalkPdf={id:'walk-1',projectId:project,userId:'user-1'};
+  assert.equal(t.context.shouldPrepareNewDomusJha(t.report),true);
+  assert.equal(t.context.state.newWalkPdf,undefined);
+  assert.equal(t.context.shouldPrepareNewDomusJha(t.report),false);
+ }
+ t.context.state.newWalkPdf={id:'walk-1',projectId:'another-project',userId:'user-1'};
+ assert.equal(t.context.shouldPrepareNewDomusJha(t.report),false);
+ t.context.state.newWalkPdf={id:'walk-1',projectId:'rivage',userId:'another-user'};
+ assert.equal(t.context.shouldPrepareNewDomusJha(t.report),false);
+ t.context.state.newWalkPdf={id:'walk-1',projectId:'rivage',userId:'user-1'};
+ t.report.dataset.jhaEvidenceMissing='true';
+ assert.equal(t.context.shouldPrepareNewDomusJha(t.report),false);
+});
+for(const action of ['download','share'])test(`explicitly expired activation defers cold PDF ${action} fallback until next tap`,async()=>{
+ const t=setup({canShare:false});
+ t.context.navigator.userActivation={isActive:false};
+ await t.context.runPdfAction(action,t.button);
+ assert.equal(t.downloads.length,0);
+ assert.ok(t.context.preparedReportPdf(t.report,true));
+ t.context.navigator.userActivation={isActive:true};
+ await t.context.runPdfAction(action,t.button);
+ assert.equal(t.downloads.length,1);
+ assert.equal(t.button.disabled,false);
 });

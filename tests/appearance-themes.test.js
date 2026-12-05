@@ -5,7 +5,7 @@ import {JSDOM} from 'jsdom';
 import {APPEARANCE_THEMES,APPEARANCE_THEME_IDS,APPEARANCE_KEY,validAppearance,contrastRatio,installAppearanceTheme,mountAppearanceSettings} from '../src/appearance-themes.js';
 
 function fixture(){
- const dom=new JSDOM('<!doctype html><html><head><meta name="theme-color" content="#0b2d4d"></head><body><main><section class="card narrow"><label>Language<select id="settings-language"><option>English</option></select></label><form id="password-form"><button type="submit">Save password</button></form></section></main></body></html>',{url:'https://ge-one.example/'});
+ const dom=new JSDOM('<!doctype html><html><head><meta name="theme-color" content="#0b2d4d"></head><body><main><section class="card narrow"><p class="app-language-fixed" aria-label="Application language">Application language: <strong>English (United States)</strong></p><form id="password-form"><button type="submit">Save password</button></form></section></main></body></html>',{url:'https://ge-one.example/'});
  const {document:doc}=dom.window;
  const tr=(en,es)=>en;
  return {dom,doc,tr};
@@ -41,7 +41,7 @@ test('theme selection applies instantly and persists locally without altering fo
  assert.equal(mountAppearanceSettings({doc,appearance:manager,tr}),false);
  assert.equal(doc.querySelectorAll('.ge-theme-choice').length,3);
  assert.equal(doc.querySelector('#password-form button').type,'submit');
- assert.equal(doc.querySelectorAll('#settings-language').length,1);
+ assert.equal(doc.querySelectorAll('.app-language-fixed').length,1);assert.equal(doc.querySelector('#settings-language'),null);
  assert.equal(doc.querySelector('[data-theme="original"]').getAttribute('aria-pressed'),'true');
  doc.querySelector('[data-theme="gray"]').click();
  assert.equal(manager.getTheme(),'gray');
