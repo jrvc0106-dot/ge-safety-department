@@ -32,4 +32,4 @@
 .si-pdf-button:focus-visible{outline:3px solid #7f8e9a;outline-offset:2px}
 .si-pdf-button:disabled{opacity:.55;cursor:wait}
 .si-export-message{min-height:1em;font-size:.78rem;color:var(--muted,#64748b);margin:0}
-@media(max-width:540px){.si-pdf-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.si-pdf-button{padding:10px 7px}.si-pdf-primary{grid-column:span 2}}
+@media(max-width:540px){.si-pdf-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.si-pdf-button{padding:10px 7px}}

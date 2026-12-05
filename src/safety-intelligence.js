@@ -94,7 +94,7 @@ export function mountSafetyIntelligence({db,profile,projectId,tr}){
   const filename=safetyPdfFilename(projectName,run);
   const buttons=[];
   const addAction=(label,action)=>{
-   const btn=el('button','si-pdf-button'+(action==='view'?' si-pdf-primary':''),label);
+   const btn=el('button','si-pdf-button'+(action==='download'?' si-pdf-primary':''),label);
    btn.type='button';
    btn.onclick=()=>exportPdf(action,btn);
    buttons.push(btn);actions.append(btn);
@@ -107,28 +107,19 @@ export function mountSafetyIntelligence({db,profile,projectId,tr}){
   };
   async function exportPdf(action,btn){
    if(exportBusy)return;
-   // Reserve an actual tab while Safari still has user-click activation.
-   let preview=null;
-   if(action==='view'){
-    try{preview=window.open('about:blank','_blank');if(preview)preview.opener=null}catch{}
-   }
    exportBusy=true;
    for(const button of buttons)button.disabled=true;
    exportMessage.textContent=t('Preparing professional PDF…','Preparando PDF profesional…');
    try{
     const blob=cachedPdf||await createSafetyIntelligencePdf(run,projectName);
     cachedPdf=blob;
-    if(action==='view'){
-     if(preview){
-      const href=URL.createObjectURL(blob);
-      preview.location.href=href;
-      setTimeout(()=>URL.revokeObjectURL(href),600000);
-      exportMessage.textContent=t('Report opened in another tab.','Reporte abierto en otra pestaña.');
-     }else{
-      saveBlob(blob);
-      exportMessage.textContent=t('Preview blocked; the PDF was downloaded instead.','La vista fue bloqueada; se descargó el PDF.');
-     }
-    }else if(action==='download'){
+    if(navigator.userActivation?.isActive===false){
+     exportMessage.textContent=action==='share'
+      ?t('PDF ready. Tap Share PDF again.','PDF listo. Pulsa Compartir PDF de nuevo.')
+      :t('PDF ready. Tap Download PDF again.','PDF listo. Pulsa Descargar PDF de nuevo.');
+     return;
+    }
+    if(action==='download'){
      saveBlob(blob);
      exportMessage.textContent=t('PDF download started.','Descarga del PDF iniciada.');
     }else if(action==='share'){
@@ -147,7 +138,6 @@ export function mountSafetyIntelligence({db,profile,projectId,tr}){
      }
     }
    }catch(error){
-    if(preview&&!preview.closed)preview.close();
     exportMessage.textContent=t('Could not prepare the PDF. Please try again.','No se pudo preparar el PDF. Intenta nuevamente.');
     console.error('[Safety Intelligence PDF]',error?.message||error);
    }finally{
@@ -155,7 +145,6 @@ export function mountSafetyIntelligence({db,profile,projectId,tr}){
     for(const button of buttons)button.disabled=false;
    }
   }
-  addAction(t('View report','Ver reporte'),'view');
   addAction(t('Download PDF','Descargar PDF'),'download');
   addAction(t('Share PDF','Compartir PDF'),'share');
   body.append(actions,exportMessage);
