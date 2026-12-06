@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
+import {createPdfAttemptRecorder} from '../src/performance-metrics.js';
 import {isValidPdfBlob,protectPdfReportLogos,validatePdfEvidenceImages} from '../src/report-pdf-quality.js';
 import {reservePdfDestination,savePdfToDevice,fileShareSupported} from '../src/pdf-save-location.js';
 const mockValidPdf=body=>new Blob(['%PDF-1.4\n',String(body||'test').padEnd(48,' '),'\n%%EOF\n'],{type:'application/pdf'});
@@ -12,14 +13,14 @@ function setup({archiveFails=false,canShare=false,userAgent='test-browser'}={}){
  const blob=mockValidPdf('JHA');
  const canvas={width:800,height:9000};
  const worker={set(){return this},from(){return this},toContainer(){return this},toCanvas(){return this},get(key){return Promise.resolve(key==='container'?{scrollWidth:800,scrollHeight:9000}:key==='overlay'?{remove(){}}:canvas)},outputPdf(){return Promise.resolve(blob)}};
- const context=vm.createContext({nativeReportArchiveAvailable:()=>false,isValidPdfBlob,protectPdfReportLogos,validatePdfEvidenceImages,Blob,File,reservePdfDestination,savePdfToDevice,fileShareSupported,openLocalReport:async()=>true,console:{warn(){}},URL:{createObjectURL:()=> 'blob:pdf',revokeObjectURL(){}},setTimeout(){},window:{open:()=>null},navigator:{userAgent,canShare:()=>canShare,share:input=>{shares.push(input);return Promise.resolve()}},document:{querySelector:selector=>selector==='article.report'?report:null,createElement:()=>({click(){downloads.push(true)},remove(){}}),body:{appendChild(){}}},tr:en=>en,db:{functions:{invoke:async()=>({data:{enabled:false}})}},recordPerformanceMetric:(_db,event)=>{metrics.push(event);return Promise.resolve()},performance:{now:()=>100},confirmAction:(...args)=>messages.push(args),error:err=>messages.push([err.message,'error']),currentReportIdentity:()=>({projectId:'original'}),reportPdfFilename:()=> 'JHA.pdf',waitForReportImages:async()=>{},mockRenderPdf:async()=>blob,registerFinalReport:async()=>{if(archiveFails)throw Error('Cloud offline')}});
+ const context=vm.createContext({createPdfAttemptRecorder:(db,options)=>createPdfAttemptRecorder(db,{...options,now:()=>100,id:()=> 'attempt-'+(metrics.length+1)}),nativeReportArchiveAvailable:()=>false,isValidPdfBlob,protectPdfReportLogos,validatePdfEvidenceImages,Blob,File,reservePdfDestination,savePdfToDevice,fileShareSupported,openLocalReport:async()=>true,console:{warn(){}},URL:{createObjectURL:()=> 'blob:pdf',revokeObjectURL(){}},setTimeout(){},window:{open:()=>null},navigator:{userAgent,canShare:()=>canShare,share:input=>{shares.push(input);return Promise.resolve()}},document:{querySelector:selector=>selector==='article.report'?report:null,createElement:()=>({click(){downloads.push(true)},remove(){}}),body:{appendChild(){}}},tr:en=>en,db:{from:()=>({upsert:async row=>{metrics.push(row)}}),functions:{invoke:async()=>({data:{enabled:false}})}},recordPerformanceMetric:(_db,event)=>{metrics.push(event);return Promise.resolve()},performance:{now:()=>100},confirmAction:(...args)=>messages.push(args),error:err=>messages.push([err.message,'error']),currentReportIdentity:()=>({projectId:'original'}),reportPdfFilename:()=> 'JHA.pdf',waitForReportImages:async()=>{},mockRenderPdf:async()=>blob,registerFinalReport:async()=>{if(archiveFails)throw Error('Cloud offline')}});
  const helpers=source.slice(source.indexOf('const preparedReportPdfs='),source.indexOf('async function normalizeReportImage'));
  const actions=source.slice(source.indexOf('async function buildReportPdf('),source.indexOf('function installReportDocumentActions()')).replace("await import('./pdf-export.js')",'({renderPaginatedPdf:mockRenderPdf})');
  vm.runInContext(helpers+'\n'+actions,context);
  context.ensurePdfExporter=async()=>()=>worker;
  context.renderPaginatedPdf=async()=>blob;
  context.rasterizePdfSignatures=async()=>{};
- context.state={page:'safetyWalkReport',project:'project-1',profile:{id:'user-1'}};
+ context.state={page:'safetyWalkReport',project:'project-1',profile:{id:'user-1'},session:{user:{id:'user-1'}}};
  return {context,report,button,messages,downloads,shares,metrics};
 }
 
@@ -248,11 +249,11 @@ test('Employee Medical Follow-up PDF is not archived to shared cloud reports',()
 });
 
 
-test('PDF actions do not send performance telemetry',async()=>{
- const success=setup();await success.context.runPdfAction('download',success.button);assert.equal(success.metrics.length,0);
- const failed=setup();failed.context.rasterizePdfSignatures=async()=>{throw Error('render failed')};await failed.context.runPdfAction('download',failed.button);assert.equal(failed.metrics.length,0);
+test('PDF actions record only bounded attempt metadata',async()=>{
+ const success=setup();await success.context.runPdfAction('download',success.button);assert.equal(success.metrics[0].metric,'pdf_action');
+ const failed=setup();failed.context.rasterizePdfSignatures=async()=>{throw Error('render failed')};await failed.context.runPdfAction('download',failed.button);assert.equal(failed.metrics[0].metric,'pdf_failure');
  const canceled=setup({canShare:true});await canceled.context.buildReportPdf(true);canceled.context.navigator.share=()=>Promise.reject(Object.assign(Error('Canceled'),{name:'AbortError'}));
- await canceled.context.runPdfAction('share',canceled.button);assert.equal(canceled.metrics.length,0);
+ await canceled.context.runPdfAction('share',canceled.button);assert.equal(canceled.metrics[0].metric,'pdf_cancelled');
 });test('iPad Safari Web Share API shares a finished PDF when file sharing is available',async()=>{
  const t=setup({canShare:true,userAgent:'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'});
  t.context.navigator.userActivation={isActive:true};
