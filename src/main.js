@@ -44,6 +44,7 @@ import {uploadJhaPhotoBatch} from './jha-evidence-batch.js';
 import {rasterizePdfSignatures} from './pdf-signatures.js';
 import {createImageCache,createTaskQueue} from './image-cache.js';
 import {createExpiringRequestCache} from './performance-cache.js';
+import {createPdfAttemptRecorder} from './performance-metrics.js';
 import {prepareLocalBackup} from './local-backup.js';
 import {medicalDropboxStatus,queueMedicalDropboxPdf} from './medical-dropbox-archive.js';
 import {dropboxSetupMarkup,isValidDropboxAppKey} from './dropbox-backup-setup.js';
@@ -847,6 +848,8 @@ async function auditMedicalPdfAction(action,report){
 }
 async function runPdfAction(action,button){
   if(pdfActionBusy)return;
+  const finishMetric=createPdfAttemptRecorder(db,{projectId:state.project,userId:state.session?.user?.id,page:state.page,action});
+  let metricOutcome='action';
   const report=document.querySelector('article.report');
   const isDailyJha=state.page==='safetyWalkReport';
   let prepared=report&&preparedReportPdf(report,true),preview;
@@ -1003,6 +1006,7 @@ async function runPdfAction(action,button){
       confirmAction(tr('PDF ready. Download started: ','PDF listo. Descarga iniciada: ')+filename);
     }
   }catch(e){
+    metricOutcome=e?.name==='AbortError'?'cancelled':'failure';
     if(preview&&!preview.closed)preview.close();
     if(e?.name==='AbortError')confirmAction(tr('Sharing canceled.','Se canceló la acción de compartir.'));
     else {
@@ -1011,6 +1015,7 @@ async function runPdfAction(action,button){
       error(new Error(tr('The PDF could not be completed. Tap ','No se pudo completar el PDF. Pulsa ')+label+tr(' again to retry. Details: ',' otra vez para reintentarlo. Detalle: ')+(e?.message||String(e))));
     }
   }finally{
+    finishMetric(metricOutcome);
     pdfActionBusy=false;
     if(button){button.disabled=false;button.innerHTML=original}
     if(action==='view'&&button&&report&&preparedReportPdf(report,true))button.textContent='◉ '+tr('View PDF now','Ver PDF ahora');
