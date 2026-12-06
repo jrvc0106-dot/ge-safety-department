@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createPhotoOptimizer,photoDimensions} from '../src/photo-optimizer.js';
+import {createPhotoOptimizer,photoDimensions,createEvidencePhotoNormalizer} from '../src/photo-optimizer.js';
 import {createPdfLoader} from '../src/pdf-loader.js';
 const photo={size:5*1024*1024,type:'image/jpeg',name:'site.jpg',lastModified:123};
 function setup({size=500000,fail=false}={}){
@@ -26,4 +26,21 @@ test('photo bounds support portrait, landscape and panoramic photos without dist
 });
 test('PDF tools load once on demand; a failed download can be retried',async()=>{
  let attempts=0;const module={html2pdf(){},renderPaginatedPdf(){}};const load=createPdfLoader(async()=>{attempts++;if(attempts===1)throw Error('Offline');return module});assert.equal(attempts,0);await assert.rejects(load(),/Offline/);const [a,b]=await Promise.all([load(),load()]);assert.equal(a,module);assert.equal(a,b);assert.equal(await load(),module);assert.equal(attempts,2);
+});
+
+test('additional decodable evidence formats become PNG with original proportions and no duplicate encoding',async()=>{
+ let decodes=0,closed=0;const draws=[],surfaces=[];
+ const normalize=createEvidencePhotoNormalizer({decode:async()=>{decodes++;return {width:4000,height:2000,close(){closed++}}},canvas:()=>{const s={getContext:()=>({drawImage(...args){draws.push(args)}}),toBlob(cb,type){cb(new Blob(['pixels'],{type}))}};surfaces.push(s);return s},makeFile:(blob,file)=>({type:blob.type,size:blob.size,name:file.name}),optimize:async f=>f});
+ for(const type of ['image/avif','image/bmp','image/gif','image/tiff']){
+  const file={...photo,type};const [a,b]=await Promise.all([normalize(file),normalize(file)]);assert.equal(a,b);assert.equal(a.type,'image/png');
+ }
+ assert.equal(decodes,4);assert.equal(closed,4);assert.ok(draws.every(d=>d[3]/d[4]===2));assert.ok(surfaces.every(s=>s.width===0&&s.height===0));
+ assert.equal(await normalize(photo),photo);
+});
+test('undecodable evidence is rejected and can be retried, never silently dropped',async()=>{
+ let attempts=0;const normalize=createEvidencePhotoNormalizer({decode:async()=>{attempts++;throw Error('bad image')}});
+ const file={...photo,type:'image/tiff'};
+ await assert.rejects(normalize(file),/could not be decoded/);
+ await assert.rejects(normalize(file),/could not be decoded/);
+ assert.equal(attempts,2);
 });
