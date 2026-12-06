@@ -15,11 +15,15 @@ export async function recordPageLoad(db,{projectId,userId,page,duration}={}){
 // samples without changing the existing database schema or page-load contract.
 export function createPdfAttemptRecorder(db,{projectId,userId,page,action,now=()=>performance.now(),id=()=>crypto.randomUUID()}={}){
  if(!projectId||!userId||!page||!['view','download','share','save'].includes(action))return ()=>{};
- const started=now(),attempt=id();let finished=false;
+ let started,attempt;
+ try{started=now();attempt=id()}catch{return ()=>{}};
+ let finished=false;
  return (outcome='action')=>{
   if(finished)return;finished=true;
   const metric=outcome==='failure'?'pdf_failure':outcome==='cancelled'?'pdf_cancelled':'pdf_action';
-  const duration=Math.max(0,now()-started);
-  void recordPerformanceMetric(db,{projectId,userId,page:String(page).slice(0,65)+':'+action,duration,metric,attemptId:attempt});
+  try{
+   const duration=Math.max(0,now()-started);
+   void recordPerformanceMetric(db,{projectId,userId,page:String(page).slice(0,65)+':'+action,duration,metric,attemptId:attempt}).catch(()=>{});
+  }catch{}
  };
 }
