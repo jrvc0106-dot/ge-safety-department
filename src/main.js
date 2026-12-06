@@ -35,7 +35,7 @@ import './incident-ai-pro.css';
 import {simplifyInventoryForm} from './inventory-ui.js';
 import {renderProjectAccess} from './project-access.js';
 import {createPdfLoader} from './pdf-loader.js';
-import {optimizePhoto} from './photo-optimizer.js';
+import {optimizePhoto,normalizeEvidencePhoto} from './photo-optimizer.js';
 import {optimizeJhaPhoto} from './jha-photo-size.js';
 import {HOTWORK_TYPE,HOTWORK_CHECKS,HOTWORK_OSHA,hotworkFormMarkup,collectHotworkDetails,validateHotwork,setHotworkPresentation,renderHotworkReport,attachHotworkQuickReview} from './hotwork-jobsite.js';
 import './hotwork-jobsite.css';
@@ -516,7 +516,7 @@ function pdfCanvasScale(width,height){
 async function normalizeReportImage(file,{nativeFirst=true}={}){
   if(!(file instanceof File)||!file.size)return file;
   const heic=/image\/hei[cf]/i.test(file.type)||/\.hei[cf]$/i.test(file.name);
-  if(!heic)return optimizePhoto(file);
+  if(!heic)return normalizeEvidencePhoto(file);
   if(nativeFirst)return normalizeJhaPhoto(file,{normalize:nativeJhaHeicToJpeg,fallback:photo=>normalizeReportImage(photo,{nativeFirst:false})});
   await ensureHeicConverter();
   const converted=await window.heic2any({blob:file,toType:'image/jpeg',quality:.98});
