@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {recordPageLoad,recordPerformanceMetric} from '../src/performance-metrics.js';
+import {recordPageLoad,recordPerformanceMetric,createPdfAttemptRecorder} from '../src/performance-metrics.js';
 
 test('performance events keep only bounded, allowlisted metrics and attach device/session context',async()=>{
  const writes=[],original=Object.getOwnPropertyDescriptor(globalThis,'sessionStorage');
@@ -37,4 +37,14 @@ test('page load metrics retain the existing load event contract',async()=>{
   if(original)Object.defineProperty(globalThis,'sessionStorage',original);
   else delete globalThis.sessionStorage;
  }
+});
+
+test('independent PDF attempts preserve failures, cancellations and timings',async()=>{
+ const writes=[];const db={from:()=>({upsert:async row=>{writes.push(row)}})};
+ let t=100,n=0;const options={projectId:'job-1',userId:'user-1',page:'incidentReport',action:'share',now:()=>t,id:()=> 'attempt-'+(++n)};
+ const first=createPdfAttemptRecorder(db,options);t=150;first('failure');first('action');
+ const second=createPdfAttemptRecorder(db,options);t=180;second('cancelled');
+ const third=createPdfAttemptRecorder(db,options);t=200;third();
+ assert.deepEqual(writes.map(r=>[r.session_id,r.metric,r.metric_value]),[['attempt-1','pdf_failure',50],['attempt-2','pdf_cancelled',30],['attempt-3','pdf_action',20]]);
+ assert.ok(writes.every(r=>r.page==='incidentReport:share'));
 });
