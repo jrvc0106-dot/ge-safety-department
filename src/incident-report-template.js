@@ -36,7 +36,7 @@ export function renderIncidentReport(r,photos,{tr,esc,fmt,employeePhotos=[]}){
     <footer><span>G&E SAFETY DEPARTMENT</span><b>${text(r.report_number)}</b></footer>
   </article>`;
  }
- const witnesses=Array.isArray(r.witnesses)?r.witnesses:[];
+ const witnesses=Array.isArray(r.witnesses)?(near?r.witnesses:r.witnesses.slice(0,2)):[];
  const photoSection=()=>(photos.length?section(tr('Photographic evidence','Evidencia fotográfica'),'<div class="ir-photos">'+photos.map((p,i)=>'<figure><img src="'+esc(p.url)+'" alt="'+tr('Evidence photo','Foto de evidencia')+' '+(i+1)+'"><figcaption><b>'+tr('Photo','Foto')+' '+(i+1)+'</b>'+(p.caption?'<p>'+esc(p.caption)+'</p>':'')+'</figcaption></figure>').join('')+'</div>'):'');
  const keyNarrative='<div class="ir-narrative ir-key-description"><h3>'+esc(tr('What happened','Qué sucedió'))+'</h3><p>'+text(r.what_happened)+'</p></div>';
  if(near){

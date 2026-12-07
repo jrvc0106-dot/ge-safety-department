@@ -233,3 +233,21 @@ test('Incident / Accident records at most two witnesses even when given a third 
  assert.match(html,/Second statement/);
  assert.doesNotMatch(html,/>Third</);
 });
+
+test('Incident / Accident groups the inputs under exactly two witness headings',()=>{
+ const dom=new JSDOM(setup({incident_type:'injury'}).markup);
+ try{
+  const groups=[...dom.window.document.querySelectorAll('.incident-witness')];
+  assert.deepEqual(groups.map(group=>group.querySelector('legend').textContent),['Witness 1','Witness 2']);
+  assert.deepEqual(groups.map(group=>[...group.querySelectorAll('input,textarea')].map(field=>field.name)),
+   [['w1_name','w1_statement'],['w2_name','w2_statement']]);
+ }finally{dom.window.close()}
+});
+
+test('Incident / Accident PDF renders at most two witness entries',()=>{
+ const witnesses=Array.from({length:4},(_,i)=>({name:'Witness '+(i+1),statement:'Statement '+(i+1)}));
+ const html=renderIncidentReport({incident_type:'injury',witnesses},[],{esc,tr});
+ assert.match(html,/>Statement 2</);
+ assert.doesNotMatch(html,/>Statement [34]</);
+ assert.equal(witnesses.length,4);
+});
