@@ -29,6 +29,7 @@ export function medicalAttentionDeclinePayload(data, approvals) {
   const description = String(data.get('what_happened') || '').trim();
   const offer = String(data.get('medical_treatment_custom') || '').trim();
   const employeeName = approvals.employee?.name.trim();
+  const safetyName = approvals.safety?.name.trim();
   const offeredAt = new Date(data.get('incident_at') || '');
 
   if (!location || !description || !offer || !Number.isFinite(offeredAt.getTime())) {
@@ -36,6 +37,10 @@ export function medicalAttentionDeclinePayload(data, approvals) {
   }
   if (data.get('decline_confirmed') !== 'on' || !employeeName || !approvals.employee.strokes?.length) {
     throw new Error('Ask the person to confirm the statement and enter their name and digital signature.');
+  }
+
+  if (!safetyName || !approvals.safety.strokes?.length) {
+    throw new Error('Enter the Safety representative’s name and digital signature.');
   }
 
   return {
@@ -48,6 +53,9 @@ export function medicalAttentionDeclinePayload(data, approvals) {
     what_happened: description,
     medical_treatment: offer,
     employee_statement: MEDICAL_DECLINE_STATEMENT,
-    approvals: { employee: { ...approvals.employee, name: employeeName } },
+    approvals: {
+      employee: { ...approvals.employee, name: employeeName },
+      safety: { ...approvals.safety, name: safetyName },
+    },
   };
 }

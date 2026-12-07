@@ -2079,10 +2079,10 @@ async function incidentReportForm(){const formProjectId=state.project,formUserId
    button.onclick=()=>{if(!form.inert&&!form.dataset.submitting)navigate('incident',button.dataset.returnMode==='near_miss'?'near_miss':null,{replace:true})};
   }
  }
- if(!decline){
  const safetyName=form.elements?.namedItem?.('jha_safety_name');
  if(safetyName&&!safetyName.value.trim())safetyName.value=String(state.profile.name||'').trim();
- // Both signature names remain editable; the injured person's full name is entered in employee_name.
+ if(!decline){
+ // The injured person's full name is entered in employee_name.
  const customFields=()=>{for(const [selectName,customName] of [['incident_type','incident_type_custom'],['accident_mechanism','accident_mechanism_custom'],['medical_treatment_choice','medical_treatment_custom']]){const select=form.elements?.namedItem?.(selectName),input=form.elements?.namedItem?.(customName);if(!select||!input)continue;input.hidden=select.value!=='custom';input.required=select.value==='custom';}};
  form.addEventListener?.('change',customFields);customFields();
  attachIncidentOptions(form,tr);
