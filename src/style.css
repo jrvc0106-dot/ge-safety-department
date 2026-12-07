@@ -2483,3 +2483,10 @@ article.report.equipment-pdf[data-excavation-pdf] .eq-photo-page .eq-photos{
 #equipment-form .equipment-grid > label[hidden]{
  display:none!important;
 }
+
+.incident-optional-fields,.incident-inline-fields{min-inline-size:0}
+.incident-inline-fields{border:0;padding:0;margin:0}
+#incident-form [data-incident-only][hidden],
+#incident-form[data-near-miss-mode="true"] :is([data-near-miss-classification], [data-incident-ai]),
+#incident-form:not([data-near-miss-mode="true"]) [data-incident-witnesses]>summary{display:none}
+#incident-form[data-near-miss-mode="true"] [data-incident-witnesses]{margin-bottom:14px}

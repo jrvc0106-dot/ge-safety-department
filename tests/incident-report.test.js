@@ -24,11 +24,11 @@ test('legacy accident records render in Spanish without new fields',()=>{
 });
 const source=readFileSync(new URL('../src/main.js',import.meta.url),'utf8'),ast=parseAst(source),node=ast.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='incidentReportForm'),formSource=source.slice(node.start,node.end);
 function setup(extra={},cleanupFails=false,{photos={},normalize=async file=>file,detail=null}={}){
- const writes=[],errors=[],button={disabled:false},form={dataset:{},querySelector:()=>button},warning={};
- const values={incident_type:'near_miss',accident_mechanism:'falling_object',potential_outcome:'Could strike someone',severity:'serious',what_happened:'Fell onto a barricaded area',...extra};
+ let markup;const writes=[],errors=[],button={disabled:false},form={dataset:{},querySelector:()=>button},warning={};
+ const values={incident_type:'near_miss',accident_mechanism:'falling_object',potential_outcome:'Could strike someone',severity:'serious',incident_at:'2026-12-07T14:00',exact_location:'Level 2',what_happened:'Fell onto a barricaded area',...extra};
  const db={from(table){const q={insert(payload){writes.push({table,payload});return q},update(payload){writes.push({table,update:payload});return q},eq(){return q},delete(){writes.push({table,delete:true});return q},select(){return q},single:async()=>({data:{id:'new-report'},error:null}),then(resolve,reject){return Promise.resolve({error:null}).then(resolve,reject)}};return q},storage:{from:bucket=>({upload:async(path,file)=>{writes.push({bucket,path,file});return {}},remove:async()=>({})})}};
- const context=vm.createContext({url:'https://example.supabase.co',key:'test-key',reportApprovals,reportSignaturesReport,mountReportSignatures(){},attachAggregateSignatures:async()=>{},enableAutoDraft(){},clearDraft(){},confirmAction(){},MEDICAL_DECLINE,MEDICAL_DECLINE_MODE,medicalAttentionDeclineFields,medicalAttentionDeclinePayload,state:{detail,project:'job',profile:{id:'owner',name:'Safety'},projects:[{id:'job'}]},captureView:()=>()=>true,frame(){},tr,esc,db,document:{querySelector:s=>s==='#severe-warning'?warning:form},attachIncidentOptions(){},attachIncidentEmployee(){},attachIncidentAI(){},signedDisplayImage(){},orientationSnapshot,ACCIDENT_MECHANISMS,FormData:class{get(name){return values[name]||''}},draftFilesFor:async(_form,_type,_key,name)=>photos[name]||[],normalizeIncidentPhoto:normalize,localDateKey:()=> '20260930',crypto:{randomUUID:()=> 'abc123'},clearDraft:async()=>{if(cleanupFails)throw Error('Cleanup offline')},savedAction(){},navigate(){},error:err=>errors.push(err.message),console:{warn(){}}});
- vm.runInContext(formSource,context);context.incidentReportForm();return {writes,errors,form,submit:()=>form.onsubmit({preventDefault(){}})};
+ const context=vm.createContext({url:'https://example.supabase.co',key:'test-key',reportApprovals,reportSignaturesReport,mountReportSignatures(){},attachAggregateSignatures:async()=>{},enableAutoDraft(){},clearDraft(){},confirmAction(){},MEDICAL_DECLINE,MEDICAL_DECLINE_MODE,medicalAttentionDeclineFields,medicalAttentionDeclinePayload,state:{detail,project:'job',profile:{id:'owner',name:'Safety'},projects:[{id:'job'}]},captureView:()=>()=>true,frame(html){markup=html},tr,esc,db,document:{querySelector:s=>s==='#severe-warning'?warning:form},attachIncidentOptions(){},attachIncidentEmployee(){},attachIncidentAI(){},signedDisplayImage(){},orientationSnapshot,ACCIDENT_MECHANISMS,FormData:class{get(name){return values[name]||''}},draftFilesFor:async(_form,_type,_key,name)=>photos[name]||[],normalizeIncidentPhoto:normalize,localDateKey:()=> '20260930',crypto:{randomUUID:()=> 'abc123'},clearDraft:async()=>{if(cleanupFails)throw Error('Cleanup offline')},savedAction(){},navigate(){},error:err=>errors.push(err.message),console:{warn(){}}});
+ vm.runInContext(formSource,context);context.incidentReportForm();return {writes,errors,form,markup,submit:()=>form.onsubmit({preventDefault(){}})};
 }
 test('Near Miss saves its mechanism with a separate report number and omits retired consequences',async()=>{const t=setup();await t.submit();assert.deepEqual(t.errors,[]);const p=t.writes.find(x=>x.payload)?.payload;assert.equal(p.incident_type,'near_miss');assert.equal(p.accident_mechanism,'falling_object');assert.equal(p.potential_outcome,null);assert.match(p.report_number,/^NM-/);assert.ok(t.writes.some(x=>x.update?.status==='final'))});
 test('Near Miss with documented injury outcomes preserves draft and refuses conflicting classification',async()=>{const t=setup({amputation:'on'});await t.submit();assert.equal(t.writes.length,0);assert.equal(t.errors.length,1);assert.equal(t.form.dataset.submitting,undefined)});
@@ -133,4 +133,55 @@ test('medical decline blocks finalization without a photo, acknowledgment or eit
   assert.equal(t.writes.length,0);
   assert.match(t.errors[0],expected);
  }
+});
+
+test('Near Miss shows only essential fields and excludes accident-only draft values from submission',()=>{
+ const t=setup();
+ const dom=new JSDOM(t.markup);
+ try{
+  const {document,FormData,Event}=dom.window;
+  const form=document.querySelector('form');
+  attachIncidentOptions(form,tr);
+  form.elements.employee_name.value='Incident draft employee';
+  form.elements.medical_treatment_choice.value='custom';
+  form.elements.medical_treatment_custom.required=true;
+  form.elements.incident_type.value='near_miss';
+  form.elements.incident_type.dispatchEvent(new Event('change',{bubbles:true}));
+  assert.equal(document.querySelector('h1').textContent,'Near Miss / Close Call');
+  assert.equal(form.querySelector('details[data-incident-witnesses]').open,false);
+  assert.ok(form.elements.exact_location.required);
+  assert.ok(form.elements.what_happened.required);
+  assert.equal(form.elements.medical_treatment_custom.willValidate,false);
+  const data=new FormData(form);
+  assert.equal(data.get('incident_type'),'near_miss');
+  assert.equal(data.get('employee_name'),null);
+  assert.equal(data.get('medical_treatment_choice'),null);
+  assert.equal(data.get('w2_name'),'');
+  form.elements.incident_type.value='injury';
+  form.elements.incident_type.dispatchEvent(new Event('change',{bubbles:true}));
+  assert.equal(document.querySelector('h1').textContent,'Create Incident / Accident Report');
+  assert.equal(new FormData(form).get('employee_name'),'Incident draft employee');
+  assert.equal(form.querySelector('details[data-incident-witnesses]').open,true);
+ }finally{dom.window.close()}
+});
+
+test('Near Miss with no optional information produces a compact PDF with logo and signatures',()=>{
+ const html=renderIncidentReport({incident_type:'near_miss',project:{name:'Rivage'},report_number:'NM-25',
+  incident_at:'2026-12-07T19:00:00Z',exact_location:'Level 2',what_happened:'A tool fell into a barricaded area.',
+  approvals:{safety:{name:'Safety',strokes:[[[0.1,0.2],[0.3,0.4]]]},superintendent:{name:'Superintendent',strokes:[[[0.2,0.3],[0.4,0.5]]]}}},[],{tr,esc});
+ const dom=new JSDOM(html);
+ try{
+  const {document}=dom.window;
+  assert.equal(document.querySelector('header img').getAttribute('src'),'/ge-logo.png');
+  assert.deepEqual([...document.querySelectorAll('section h2')].map(h=>h.textContent),['01Event details','02Signatures']);
+  assert.equal(document.querySelectorAll('img[data-signature-strokes]').length,2);
+  assert.match(document.body.textContent,/December 07, 2026 · 2:00 PM ET/);
+ }finally{dom.window.close()}
+});
+
+test('Near Miss rejects missing event details before writing the report',async()=>{
+ const t=setup({exact_location:'  '});
+ await t.submit();
+ assert.equal(t.writes.length,0);
+ assert.match(t.errors[0],/exact location/);
 });
