@@ -1,3 +1,5 @@
+import {JSDOM} from 'jsdom';
+import {MEDICAL_DECLINE,MEDICAL_DECLINE_MODE,MEDICAL_DECLINE_STATEMENT,medicalAttentionDeclineFields,medicalAttentionDeclinePayload} from '../src/medical-attention-decline.js';
 import {reportApprovals,reportSignaturesReport} from '../src/report-signatures.js';
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';import vm from 'node:vm';import {parseAst} from 'rollup/parseAst';
@@ -21,11 +23,11 @@ test('legacy accident records render in Spanish without new fields',()=>{
  const html=renderIncidentReport({incident_type:'injury',report_number:'IR-old',witnesses:[]},[],{tr:(_,es)=>es,esc,fmt:()=>''});assert.ok(html.includes('Reporte de Incidente / Accidente By G&amp;E'));assert.ok(html.includes('Sin especificar'));assert.ok(!html.includes('undefined'));
 });
 const source=readFileSync(new URL('../src/main.js',import.meta.url),'utf8'),ast=parseAst(source),node=ast.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='incidentReportForm'),formSource=source.slice(node.start,node.end);
-function setup(extra={},cleanupFails=false,{photos={},normalize=async file=>file}={}){
+function setup(extra={},cleanupFails=false,{photos={},normalize=async file=>file,detail=null}={}){
  const writes=[],errors=[],button={disabled:false},form={dataset:{},querySelector:()=>button},warning={};
  const values={incident_type:'near_miss',accident_mechanism:'falling_object',potential_outcome:'Could strike someone',severity:'serious',what_happened:'Fell onto a barricaded area',...extra};
  const db={from(table){const q={insert(payload){writes.push({table,payload});return q},update(payload){writes.push({table,update:payload});return q},eq(){return q},delete(){writes.push({table,delete:true});return q},select(){return q},single:async()=>({data:{id:'new-report'},error:null}),then(resolve,reject){return Promise.resolve({error:null}).then(resolve,reject)}};return q},storage:{from:bucket=>({upload:async(path,file)=>{writes.push({bucket,path,file});return {}},remove:async()=>({})})}};
- const context=vm.createContext({url:'https://example.supabase.co',key:'test-key',reportApprovals,reportSignaturesReport,mountReportSignatures(){},attachAggregateSignatures:async()=>{},enableAutoDraft(){},clearDraft(){},confirmAction(){},state:{project:'job',profile:{id:'owner',name:'Safety'},projects:[{id:'job'}]},captureView:()=>()=>true,frame(){},tr,esc,db,document:{querySelector:s=>s==='#severe-warning'?warning:form},attachIncidentOptions(){},attachIncidentEmployee(){},attachIncidentAI(){},signedDisplayImage(){},orientationSnapshot,ACCIDENT_MECHANISMS,FormData:class{get(name){return values[name]||''}},draftFilesFor:async(_form,_type,_key,name)=>photos[name]||[],normalizeIncidentPhoto:normalize,localDateKey:()=> '20260930',crypto:{randomUUID:()=> 'abc123'},clearDraft:async()=>{if(cleanupFails)throw Error('Cleanup offline')},savedAction(){},navigate(){},error:err=>errors.push(err.message),console:{warn(){}}});
+ const context=vm.createContext({url:'https://example.supabase.co',key:'test-key',reportApprovals,reportSignaturesReport,mountReportSignatures(){},attachAggregateSignatures:async()=>{},enableAutoDraft(){},clearDraft(){},confirmAction(){},MEDICAL_DECLINE,MEDICAL_DECLINE_MODE,medicalAttentionDeclineFields,medicalAttentionDeclinePayload,state:{detail,project:'job',profile:{id:'owner',name:'Safety'},projects:[{id:'job'}]},captureView:()=>()=>true,frame(){},tr,esc,db,document:{querySelector:s=>s==='#severe-warning'?warning:form},attachIncidentOptions(){},attachIncidentEmployee(){},attachIncidentAI(){},signedDisplayImage(){},orientationSnapshot,ACCIDENT_MECHANISMS,FormData:class{get(name){return values[name]||''}},draftFilesFor:async(_form,_type,_key,name)=>photos[name]||[],normalizeIncidentPhoto:normalize,localDateKey:()=> '20260930',crypto:{randomUUID:()=> 'abc123'},clearDraft:async()=>{if(cleanupFails)throw Error('Cleanup offline')},savedAction(){},navigate(){},error:err=>errors.push(err.message),console:{warn(){}}});
  vm.runInContext(formSource,context);context.incidentReportForm();return {writes,errors,form,submit:()=>form.onsubmit({preventDefault(){}})};
 }
 test('Near Miss saves its mechanism with a separate report number and omits retired consequences',async()=>{const t=setup();await t.submit();assert.deepEqual(t.errors,[]);const p=t.writes.find(x=>x.payload)?.payload;assert.equal(p.incident_type,'near_miss');assert.equal(p.accident_mechanism,'falling_object');assert.equal(p.potential_outcome,null);assert.match(p.report_number,/^NM-/);assert.ok(t.writes.some(x=>x.update?.status==='final'))});
@@ -83,4 +85,48 @@ test('incident evidence prefers local HEIC decoding and checks size after proces
  const camera=new File([new Uint8Array(11*1024*1024)],'camera.HEIC');
  assert.equal(await context.normalizeIncidentPhoto(camera),jpeg);
  assert.deepEqual(nativeCalls,['camera.HEIC']);
+});
+
+const declineInput={
+ incident_at:'2026-12-07T14:00',exact_location:'Level 2',what_happened:'Reported wrist pain',
+ medical_treatment_custom:'Evaluation at the clinic',decline_confirmed:'on',
+ jha_employee_name:'Test Employee',jha_employee_signature:'[[[0.1,0.2],[0.3,0.5]]]',
+};
+const portrait=new File(['photo'],'worker.jpg',{type:'image/jpeg'});
+
+test('medical decline saves its own classification, employee signature and photo, and renders a dedicated report',async()=>{
+ const t=setup(declineInput,false,{detail:MEDICAL_DECLINE_MODE,photos:{camera_evidence:[portrait]}});
+ await t.submit();
+ assert.deepEqual(t.errors,[]);
+ const record=t.writes.find(x=>x.table==='incident_reports'&&x.payload).payload;
+ assert.equal(record.incident_type,'custom');
+ assert.equal(record.incident_type_custom,MEDICAL_DECLINE);
+ assert.match(record.report_number,/^DMA-/);
+ assert.equal(record.employee_name,'Test Employee');
+ assert.deepEqual(Object.keys(record.approvals),['employee']);
+ assert.equal(record.employee_statement,MEDICAL_DECLINE_STATEMENT);
+ assert.deepEqual(t.writes.filter(x=>x.bucket==='incident-evidence').map(x=>x.file),[portrait]);
+ assert.ok(t.writes.findIndex(x=>x.table==='incident_report_photos')<t.writes.findIndex(x=>x.update?.status==='final'));
+
+ const html=renderIncidentReport({...record,project:{name:'GE Test'}},[{url:'blob:portrait'}],{tr,esc});
+ const {document}=new JSDOM(html).window;
+ assert.equal(document.querySelector('header img').getAttribute('src'),'/ge-logo.png');
+ assert.equal(document.querySelector('h1').textContent,MEDICAL_DECLINE);
+ assert.equal(document.querySelector('.ir-photos img').getAttribute('src'),'blob:portrait');
+ assert.ok(document.querySelector('.jha-report-signature[data-signature-strokes]'));
+ assert.match(document.body.textContent,/Evaluation at the clinic/);
+ assert.doesNotMatch(document.body.textContent,/Investigation closeout|Severity/);
+});
+
+test('medical decline blocks finalization without a photo, acknowledgment or employee signature',async()=>{
+ for(const [fields,photos,expected] of [
+  [declineInput,{},/photo/],
+  [{...declineInput,decline_confirmed:''},{evidence:[portrait]},/confirm/],
+  [{...declineInput,jha_employee_signature:'[]'},{evidence:[portrait]},/signature/],
+ ]){
+  const t=setup(fields,false,{detail:MEDICAL_DECLINE_MODE,photos});
+  await t.submit();
+  assert.equal(t.writes.length,0);
+  assert.match(t.errors[0],expected);
+ }
 });
