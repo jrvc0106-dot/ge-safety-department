@@ -2490,3 +2490,6 @@ article.report.equipment-pdf[data-excavation-pdf] .eq-photo-page .eq-photos{
 #incident-form[data-near-miss-mode="true"] :is([data-near-miss-classification], [data-incident-ai]),
 #incident-form:not([data-near-miss-mode="true"]) [data-incident-witnesses]>summary{display:none}
 #incident-form[data-near-miss-mode="true"] [data-incident-witnesses]{margin-bottom:14px}
+
+.incident-witness{min-inline-size:0;margin:0;padding:10px 12px;border:1px solid #d7dee3;border-radius:8px}
+.incident-witness legend{padding:0 6px;color:#34434d;font-weight:700}
