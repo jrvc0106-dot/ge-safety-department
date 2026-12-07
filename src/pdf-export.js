@@ -124,7 +124,11 @@ export function stabilizeNonQuickPdfColumns(container){
   '{grid-template-columns:repeat(2,minmax(0,1fr))!important;}',
   'article.report:not(.quick-safety-orientation-report) figure{min-width:0!important;}',
   'article.report:not(.quick-safety-orientation-report) figcaption',
-  '{overflow-wrap:anywhere!important;white-space:normal!important;}'
+  '{overflow-wrap:anywhere!important;white-space:normal!important;}',
+  'article.report:is([data-incident-type="near_miss"],[data-medical-attention-decline]) .ir-photos figure:only-child img',
+  '{width:auto!important;max-width:100%!important;max-height:215px!important;margin-inline:auto;object-fit:contain!important;}',
+  'article.report:is([data-incident-type="near_miss"],[data-medical-attention-decline]) .report-signatures',
+  '{grid-template-columns:repeat(2,minmax(0,1fr))!important;margin:8px 12px!important;}'
  ].join('');
  container.appendChild(style);
  return true;

@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GE ONE PDF quality browser regression</title>
 <link rel="stylesheet" href="/src/style.css">
+<link rel="stylesheet" href="/src/jha-signatures.css">
 <style>
 body{margin:0!important;background:white!important;color:#1e293b}
 #smoke-source,#smoke-export{width:768px;min-width:768px;box-sizing:border-box;margin:0!important}
@@ -25,7 +26,9 @@ body{margin:0!important;background:white!important;color:#1e293b}
 <pre id="smoke-result" data-status="running">Running real-browser PDF quality check</pre>
 <script type="module">
 import {renderPaginatedPdf} from '/src/pdf-export.js';
-import {isValidPdfBlob,protectPdfReportLogos} from '/src/report-pdf-quality.js';
+import {renderIncidentReport} from '/src/incident-report-template.js';
+import {rasterizePdfSignatures} from '/src/pdf-signatures.js';
+import {isValidPdfBlob,protectPdfReportLogos,validatePdfEvidenceImages} from '/src/report-pdf-quality.js';
 const result=document.getElementById('smoke-result');
 const finish=(ok,extra={})=>{
  result.dataset.status=ok?'pass':'fail';
@@ -80,8 +83,38 @@ try{
   method:'POST',headers:{'Content-Type':'application/pdf'},body:compactBlob});
  if(!second.ok)throw Error('Compact PDF artifact could not be saved: '+second.status);
  if(source.innerHTML!==sourceBefore)throw Error('Original report mutated during compact export');
+ const strokes=[[[0.12,0.53],[0.27,0.22],[0.51,0.62],[0.76,0.39]]];
+ const safety={name:'QA Safety',strokes},superintendent={name:'QA Superintendent',strokes};
+ const base={project:{name:'QA Jobsite'},employee_name:'QA Signer',incident_at:'2026-12-07T19:00:00Z',
+  exact_location:'Level 2 north deck',severity:'low',what_happened:'A tool fell into a barricaded area.',
+  approvals:{safety,superintendent}};
+ const cases=[
+  {record:{...base,incident_type:'injury',report_number:'IR-QA',witnesses:[{name:'Witness One',statement:'First account'},{name:'Witness Two',statement:'Second account'}]},photoCount:2,maxPages:2},
+  {record:{...base,incident_type:'near_miss',report_number:'NM-QA',employee_name:null,immediate_actions:'Secured the area.'},photoCount:1,maxPages:1},
+  {record:{...base,incident_type:'custom',report_number:'DMA-QA',medical_treatment:'Clinic evaluation offered',
+   employee_statement:'I decline the offered attention at this time.',approvals:{employee:{name:'QA Signer',strokes},safety}},photoCount:1,maxPages:1},
+ ];
+ const incidentPages={};
+ const esc=value=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
+ for(const {record,photoCount,maxPages} of cases){
+  const photos=Array.from({length:photoCount},(_,i)=>({url:'data:image/svg+xml,'+encodeURIComponent(svg(i+1)),caption:'QA evidence'}));
+  target.innerHTML=renderIncidentReport(record,photos,{tr:en=>en,esc});
+  const logo=target.querySelector('header img');
+  await logo.decode();
+  if(!logo.naturalWidth||logo.getBoundingClientRect().left>target.querySelector('header strong').getBoundingClientRect().left)throw Error('Missing left-aligned logo: '+record.report_number);
+  if(target.querySelectorAll('.ir-photos img').length!==photoCount)throw Error('Evidence omitted: '+record.report_number);
+  if(record.report_number==='IR-QA'&&!['First account','Second account'].every(account=>target.textContent.includes(account)))throw Error('Witness statement omitted');
+  protectPdfReportLogos(target,{photos:true});
+  await validatePdfEvidenceImages(target);
+  if(await rasterizePdfSignatures(target)!==2)throw Error('Missing signature: '+record.report_number);
+  const pdf=await renderPaginatedPdf(target,pageSize,options);
+  if(!await isValidPdfBlob(pdf))throw Error('Malformed incident PDF: '+record.report_number);
+  const pages=[...(await pdf.text()).matchAll(/\/Type\s*\/Page\b/g)].length;
+  if(pages<1||pages>maxPages)throw Error('Unexpected page count for '+record.report_number+': '+pages);
+  incidentPages[record.report_number]=pages;
+ }
  finish(true,{photos:cards.length,pageIndices,bytes:blob.size,compactPages,
-  compactBytes:compactBlob.size,originalLogo:true,sourceIntact:true});
+  compactBytes:compactBlob.size,incidentPages,originalLogo:true,sourceIntact:true});
 }catch(error){finish(false,{error:String(error?.stack||error)})}
 </script>
 </body></html>

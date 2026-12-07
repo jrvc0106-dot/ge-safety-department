@@ -23,11 +23,26 @@ test('legacy accident records render in Spanish without new fields',()=>{
  const html=renderIncidentReport({incident_type:'injury',report_number:'IR-old',witnesses:[]},[],{tr:(_,es)=>es,esc,fmt:()=>''});assert.ok(html.includes('Reporte de Incidente / Accidente By G&amp;E'));assert.ok(html.includes('Sin especificar'));assert.ok(!html.includes('undefined'));
 });
 const source=readFileSync(new URL('../src/main.js',import.meta.url),'utf8'),ast=parseAst(source),node=ast.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='incidentReportForm'),formSource=source.slice(node.start,node.end);
-function setup(extra={},cleanupFails=false,{photos={},normalize=async file=>file,detail=null}={}){
+function setup(extra={},cleanupFails=false,{photos={},normalize=async file=>file,detail=null,finalResult={data:{id:'new-report',status:'final'}},savedStatus='draft'}={}){
  let markup;const writes=[],errors=[],button={disabled:false},form={dataset:{},querySelector:()=>button},warning={};
  const values={incident_type:'near_miss',accident_mechanism:'falling_object',potential_outcome:'Could strike someone',severity:'serious',incident_at:'2026-12-07T14:00',exact_location:'Level 2',what_happened:'Fell onto a barricaded area',...extra};
- const db={from(table){const q={insert(payload){writes.push({table,payload});return q},update(payload){writes.push({table,update:payload});return q},eq(){return q},delete(){writes.push({table,delete:true});return q},select(){return q},single:async()=>({data:{id:'new-report'},error:null}),then(resolve,reject){return Promise.resolve({error:null}).then(resolve,reject)}};return q},storage:{from:bucket=>({upload:async(path,file)=>{writes.push({bucket,path,file});return {}},remove:async()=>({})})}};
- const context=vm.createContext({url:'https://example.supabase.co',key:'test-key',reportApprovals,reportSignaturesReport,mountReportSignatures(){},attachAggregateSignatures:async()=>{},enableAutoDraft(){},clearDraft(){},confirmAction(){},MEDICAL_DECLINE,MEDICAL_DECLINE_MODE,medicalAttentionDeclineFields,medicalAttentionDeclinePayload,state:{detail,project:'job',profile:{id:'owner',name:'Safety'},projects:[{id:'job'}]},captureView:()=>()=>true,frame(html){markup=html},tr,esc,db,document:{querySelector:s=>s==='#severe-warning'?warning:form},attachIncidentOptions(){},attachIncidentEmployee(){},attachIncidentAI(){},signedDisplayImage(){},orientationSnapshot,ACCIDENT_MECHANISMS,FormData:class{get(name){return values[name]||''}},draftFilesFor:async(_form,_type,_key,name)=>photos[name]||[],normalizeIncidentPhoto:normalize,localDateKey:()=> '20260930',crypto:{randomUUID:()=> 'abc123'},clearDraft:async()=>{if(cleanupFails)throw Error('Cleanup offline')},savedAction(){},navigate(){},error:err=>errors.push(err.message),console:{warn(){}}});
+ const db={from(table){
+  let operation;
+  const q={
+   insert(payload){operation='insert';writes.push({table,payload});return q},
+   update(payload){operation='update';writes.push({table,update:payload});return q},
+   eq(){return q},
+   delete(){operation='delete';writes.push({table,delete:true});return q},
+   select(){return q},
+   single:async()=>({data:{id:'new-report'},error:null}),
+   maybeSingle:async()=>operation==='update'?finalResult:
+    operation==='delete'?{data:savedStatus==='draft'?{id:'new-report'}:null}:{data:{status:savedStatus}},
+   then(resolve,reject){return Promise.resolve({error:null}).then(resolve,reject)}
+  };
+  return q;
+ },storage:{from:bucket=>({upload:async(path,file)=>{writes.push({bucket,path,file});return {}},
+  remove:async paths=>{writes.push({bucket,removed:paths});return {}}})}};
+ const context=vm.createContext({url:'https://example.supabase.co',key:'test-key',reportApprovals,reportSignaturesReport,mountReportSignatures(){},attachAggregateSignatures:async()=>{},enableAutoDraft(){},clearDraft(){},confirmAction(){},MEDICAL_DECLINE,MEDICAL_DECLINE_MODE,medicalAttentionDeclineFields,medicalAttentionDeclinePayload,state:{detail,project:'job',profile:{id:'owner',name:'Safety'},projects:[{id:'job'}]},captureView:()=>()=>true,frame(html){markup=html},tr,esc,db,document:{querySelector:s=>s==='#severe-warning'?warning:form},attachIncidentOptions(){},attachIncidentEmployee(){},attachIncidentAI(){},signedDisplayImage(){},orientationSnapshot,ACCIDENT_MECHANISMS,FormData:class{get(name){return values[name]||''}},draftFilesFor:async(_form,_type,_key,name)=>photos[name]||[],normalizeIncidentPhoto:normalize,localDateKey:()=> '20260930',crypto:{randomUUID:()=> 'abc123'},clearDraft:async()=>{if(cleanupFails)throw Error('Cleanup offline')},savedAction(){writes.push({saved:true})},navigate(){},error:err=>errors.push(err.message),console:{warn(){}}});
  vm.runInContext(formSource,context);context.incidentReportForm();return {writes,errors,form,markup,submit:()=>form.onsubmit({preventDefault(){}})};
 }
 test('Near Miss saves its mechanism with a separate report number and omits retired consequences',async()=>{const t=setup();await t.submit();assert.deepEqual(t.errors,[]);const p=t.writes.find(x=>x.payload)?.payload;assert.equal(p.incident_type,'near_miss');assert.equal(p.accident_mechanism,'falling_object');assert.equal(p.potential_outcome,null);assert.match(p.report_number,/^NM-/);assert.ok(t.writes.some(x=>x.update?.status==='final'))});
@@ -57,7 +72,7 @@ for(const incidentType of ['injury','near_miss'])test(`incident evidence process
  assert.deepEqual(t.errors,[]);
  assert.deepEqual(t.writes.filter(write=>write.bucket==='incident-evidence').map(write=>write.file),[gallery,jpeg]);
  assert.equal(t.writes.filter(write=>write.table==='incident_report_photos').length,2);
- assert.equal(t.writes.at(-1).update?.status,'final');
+ assert.equal(t.writes.findLast(write=>write.update)?.update.status,'final');
 });
 
 test('incident evidence processing failure leaves report uncreated and form retryable',async()=>{
@@ -184,4 +199,37 @@ test('Near Miss rejects missing event details before writing the report',async()
  await t.submit();
  assert.equal(t.writes.length,0);
  assert.match(t.errors[0],/exact location/);
+});
+
+test('a denied or empty final update never reports success and removes evidence after draft deletion',async()=>{
+ for(const kind of ['injury','near_miss']){
+  const t=setup({incident_type:kind},false,{photos:{evidence:[portrait]},finalResult:{data:null,error:null}});
+  await t.submit();
+  assert.match(t.errors[0],/could not be finalized/);
+  assert.ok(!t.writes.some(write=>write.saved));
+  const deleted=t.writes.findIndex(write=>write.delete);
+  const removed=t.writes.findIndex(write=>write.removed);
+  assert.ok(deleted>=0&&removed>deleted);
+ }
+});
+
+test('an ambiguous response preserves evidence when the incident is confirmed finalized',async()=>{
+ const t=setup({},false,{photos:{evidence:[portrait]},finalResult:{error:new Error('Network response lost')},savedStatus:'final'});
+ await t.submit();
+ assert.deepEqual(t.errors,[]);
+ assert.ok(t.writes.some(write=>write.saved));
+ assert.ok(!t.writes.some(write=>write.removed));
+});
+
+test('Incident / Accident records at most two witnesses even when given a third value',async()=>{
+ const t=setup({incident_type:'injury',w1_name:'Alpha',w1_statement:'First statement',w2_name:'Beta',
+  w2_statement:'Second statement',w3_name:'Third'});
+ await t.submit();
+ assert.deepEqual(t.errors,[]);
+ const record=t.writes.find(x=>x.payload?.incident_type==='injury').payload;
+ assert.deepEqual(Array.from(record.witnesses,x=>x.name),['Alpha','Beta']);
+ const html=renderIncidentReport(record,[],{esc,tr});
+ assert.match(html,/First statement/);
+ assert.match(html,/Second statement/);
+ assert.doesNotMatch(html,/>Third</);
 });

@@ -47,7 +47,7 @@ try{
  }
  if(!online)throw Error('Vite browser QA server failed to start: '+serverErrors);
  const args=['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-gpu','--disable-extensions',
-  '--disable-background-networking','--no-first-run','--hide-scrollbars','--virtual-time-budget=30000',
+  '--disable-background-networking','--no-first-run','--hide-scrollbars','--virtual-time-budget=120000',
   '--window-size=1200,1800','--dump-dom',
   'http://127.0.0.1:'+port+'/tests/fixtures/pdf-quality-browser.html'];
  const html=await new Promise((ok,fail)=>{
