@@ -2125,15 +2125,28 @@ async function incidentReportForm(){const formProjectId=state.project,formUserId
     const meta=await db.from('incident_report_photos').insert({incident_id:id,path,uploaded_by:formUserId});
     if(meta.error)throw meta.error;
    }
-   const finalQuery=db.from('incident_reports').update({status:'final',updated_at:new Date().toISOString()}).eq('id',id);
-   const final=await (decline?finalQuery.select('id').single():finalQuery);
+   const final=await db.from('incident_reports').update({status:'final',updated_at:new Date().toISOString()})
+    .eq('id',id).eq('status','draft').select('id,status').maybeSingle();
    if(final.error)throw final.error;
+   if(final.data?.status!=='final')throw Error(tr('The report could not be finalized. Your form draft is available to retry.','No se pudo finalizar el reporte. El borrador del formulario está disponible para reintentar.'));
    finalized=true;
   }catch(err){
-   if(uploaded.length)await db.storage.from('incident-evidence').remove(uploaded);
-   if(id)await db.from('incident_reports').delete().eq('id',id).eq('status','draft');
-   error(err);
-   return;
+   if(id){
+    try{
+     // Delete only a confirmed draft before removing evidence. A lost update
+     // response can leave a finalized report whose photos must be preserved.
+     const removed=await db.from('incident_reports').delete().eq('id',id).eq('status','draft').select('id').maybeSingle();
+     if(removed.error)throw removed.error;
+     if(removed.data?.id===id&&uploaded.length){
+      const cleanup=await db.storage.from('incident-evidence').remove(uploaded);
+      if(cleanup.error)throw cleanup.error;
+     }else if(!removed.data){
+      const current=await db.from('incident_reports').select('status').eq('id',id).maybeSingle();
+      finalized=current.data?.status==='final'||current.data?.status==='closed';
+     }
+    }catch(cleanupError){console.warn('Incident draft cleanup failed',cleanupError)}
+   }
+   if(!finalized){error(err);return}
   }finally{
    if(!finalized){
     delete form.dataset.submitting;
