@@ -91,10 +91,11 @@ const declineInput={
  incident_at:'2026-12-07T14:00',exact_location:'Level 2',what_happened:'Reported wrist pain',
  medical_treatment_custom:'Evaluation at the clinic',decline_confirmed:'on',
  jha_employee_name:'Test Employee',jha_employee_signature:'[[[0.1,0.2],[0.3,0.5]]]',
+ jha_safety_name:'Test Safety',jha_safety_signature:'[[[0.2,0.3],[0.4,0.6]]]',
 };
 const portrait=new File(['photo'],'worker.jpg',{type:'image/jpeg'});
 
-test('medical decline saves its own classification, employee signature and photo, and renders a dedicated report',async()=>{
+test('medical decline saves its own classification, exactly two signatures and the photo, and renders a dedicated report',async()=>{
  const t=setup(declineInput,false,{detail:MEDICAL_DECLINE_MODE,photos:{camera_evidence:[portrait]}});
  await t.submit();
  assert.deepEqual(t.errors,[]);
@@ -103,7 +104,7 @@ test('medical decline saves its own classification, employee signature and photo
  assert.equal(record.incident_type_custom,MEDICAL_DECLINE);
  assert.match(record.report_number,/^DMA-/);
  assert.equal(record.employee_name,'Test Employee');
- assert.deepEqual(Object.keys(record.approvals),['employee']);
+ assert.deepEqual(Object.keys(record.approvals),['employee','safety']);
  assert.equal(record.employee_statement,MEDICAL_DECLINE_STATEMENT);
  assert.deepEqual(t.writes.filter(x=>x.bucket==='incident-evidence').map(x=>x.file),[portrait]);
  assert.ok(t.writes.findIndex(x=>x.table==='incident_report_photos')<t.writes.findIndex(x=>x.update?.status==='final'));
@@ -113,16 +114,19 @@ test('medical decline saves its own classification, employee signature and photo
  assert.equal(document.querySelector('header img').getAttribute('src'),'/ge-logo.png');
  assert.equal(document.querySelector('h1').textContent,MEDICAL_DECLINE);
  assert.equal(document.querySelector('.ir-photos img').getAttribute('src'),'blob:portrait');
- assert.ok(document.querySelector('.jha-report-signature[data-signature-strokes]'));
+ const signatures=[...document.querySelectorAll('.jha-report-signature[data-signature-strokes]')];
+ assert.deepEqual(signatures.map(img=>img.parentElement.querySelector('strong').textContent),['Test Employee','Test Safety']);
  assert.match(document.body.textContent,/Evaluation at the clinic/);
  assert.doesNotMatch(document.body.textContent,/Investigation closeout|Severity/);
 });
 
-test('medical decline blocks finalization without a photo, acknowledgment or employee signature',async()=>{
+test('medical decline blocks finalization without a photo, acknowledgment or either required signature',async()=>{
  for(const [fields,photos,expected] of [
   [declineInput,{},/photo/],
   [{...declineInput,decline_confirmed:''},{evidence:[portrait]},/confirm/],
   [{...declineInput,jha_employee_signature:'[]'},{evidence:[portrait]},/signature/],
+  [{...declineInput,jha_safety_signature:'[]'},{evidence:[portrait]},/Safety representative/],
+  [{...declineInput,jha_safety_name:' '},{evidence:[portrait]},/Safety representative/],
  ]){
   const t=setup(fields,false,{detail:MEDICAL_DECLINE_MODE,photos});
   await t.submit();
