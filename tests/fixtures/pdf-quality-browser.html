@@ -2,6 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GE ONE PDF quality browser regression</title>
 <link rel="stylesheet" href="/src/style.css">
+<link rel="stylesheet" href="/src/jha-signatures.css">
 <style>
 body{margin:0!important;background:white!important;color:#1e293b}
 #smoke-source,#smoke-export{width:768px;min-width:768px;box-sizing:border-box;margin:0!important}
@@ -89,7 +90,7 @@ try{
   approvals:{safety,superintendent}};
  const cases=[
   {record:{...base,incident_type:'injury',report_number:'IR-QA',witnesses:[{name:'Witness One',statement:'First account'},{name:'Witness Two',statement:'Second account'}]},photoCount:2,maxPages:2},
-  {record:{...base,incident_type:'near_miss',report_number:'NM-QA',immediate_actions:'Secured the area.'},photoCount:1,maxPages:1},
+  {record:{...base,incident_type:'near_miss',report_number:'NM-QA',employee_name:null,immediate_actions:'Secured the area.'},photoCount:1,maxPages:1},
   {record:{...base,incident_type:'custom',report_number:'DMA-QA',medical_treatment:'Clinic evaluation offered',
    employee_statement:'I decline the offered attention at this time.',approvals:{employee:{name:'QA Signer',strokes},safety}},photoCount:1,maxPages:1},
  ];

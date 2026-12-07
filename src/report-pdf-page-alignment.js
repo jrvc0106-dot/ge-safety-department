@@ -100,7 +100,9 @@ export function alignGeneralReportPdfEvidence(container,pageHeight){
  )];
  for(const grid of photoGrids){
   const figures=[...grid.children].filter(child=>child.matches?.('figure,.registered-orientation-evidence'));
-  if(figures.length<2||!grid.getBoundingClientRect)continue;
+  // An incident figure spans both columns when it is the only child.
+  // Align its grid so a spacer never occupies a column alongside the photo.
+  if((figures.length<2&&!grid.matches?.('.ir-photos'))||!figures.length||!grid.getBoundingClientRect)continue;
   const rect=grid.getBoundingClientRect(),height=rect.height||rect.bottom-rect.top;
   if(!Number.isFinite(height)||height<=0||height>=pageHeight-24)continue;
   moveWholeBlock(grid);

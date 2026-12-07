@@ -21,7 +21,7 @@ export function renderIncidentReport(r,photos,{tr,esc,fmt,employeePhotos=[]}){
  if(isMedicalAttentionDecline(r)){
   const offerTime=new Intl.DateTimeFormat('en-US',{dateStyle:'long',timeStyle:'short',timeZone:'America/New_York'});
   const offeredAt=new Date(r.incident_at||r.created_at);
-  return `<article class="report professional-report incident-pdf incident-reference" data-incident-type="custom">
+  return `<article class="report professional-report incident-pdf incident-reference" data-incident-type="custom" data-medical-attention-decline>
     <header class="ir-head"><img src="/ge-logo.png" alt="G&E Florida Contractors"><div><strong>G&E FLORIDA CONTRACTORS</strong><small>SAFETY DEPARTMENT</small></div></header>
     <div class="ir-title"><h1>${MEDICAL_DECLINE}</h1><strong class="ir-person-name">${text(r.employee_name)}</strong><b>${text(r.report_number)}</b></div>
     ${section('Offer details',grid([
