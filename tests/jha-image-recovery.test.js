@@ -44,11 +44,11 @@ test('native iPad HEIC JPEG encoding preserves aspect ratio and frees temporary 
 
 test('Miramar Create Daily Report picker accepts native iPad photos and JHA checks size after optimization',()=>{
  const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
- assert.match(main,/accept="image\/\*,\.heic,\.heif" multiple/);
- assert.match(main,/type==='daily_safety_walk'\s*\?await optimizeJhaPhoto\(await normalizeJhaPhoto\(original/);
+ assert.match(main,/accept="image\/\*,\.heic,\.heif,\.tif,\.tiff" multiple/);
+ assert.match(main,/type==='daily_safety_walk'\s*\?await normalizeReportImage\(original,\{jha:true\}\)/);
  // The size limit is enforced after JHA image normalization in the batch uploader.
  const batch=readFileSync(new URL('../src/jha-evidence-batch.js',import.meta.url),'utf8');
- assert.match(main,/normalize:async file=>optimizeJhaPhoto\(await normalizeJhaPhoto\(file,\{normalize:normalizeReportImage\}\)\)/);
+ assert.match(main,/normalize:file=>normalizeReportImage\(file,\{jha:true\}\)/);
  assert.match(main,/insertPhotoRows:rows=>db\.from\('daily_safety_walk_photos'\)\.insert\(rows\)/);
  assert.match(batch,/file\.size>10\*1024\*1024/);
  assert.match(batch,/Promise\.allSettled/);

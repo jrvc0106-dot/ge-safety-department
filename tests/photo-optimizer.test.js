@@ -44,3 +44,32 @@ test('undecodable evidence is rejected and can be retried, never silently droppe
  await assert.rejects(normalize(file),/could not be decoded/);
  assert.equal(attempts,2);
 });
+
+test('JHA photo profile retries compression when the first encoding is above target',async()=>{
+ const encodes=[],draws=[];
+ const optimize=createPhotoOptimizer({
+  decode:async()=>({width:3000,height:6000}),
+  canvas:()=>({getContext:()=>({drawImage(...args){draws.push(args)}}),
+   toBlob(callback,type,quality){encodes.push(quality);callback(new Blob([new Uint8Array(encodes.length===1?650000:390000)],{type}))}}),
+  maxEdge:1920,maxPixels:3000000,quality:.83,minBytes:300000,targetBytes:450000,
+ });
+ const result=await optimize(photo);
+ assert.equal(result.size,390000);
+ assert.equal(encodes.length,2);
+ assert.ok(encodes[1]<encodes[0]);
+ assert.deepEqual(draws[0].slice(1),[0,0,960,1920]);
+});
+
+test('evidence pipeline shrinks a large PNG with its alpha-preserving format',async()=>{
+ const draws=[];
+ const optimize=createPhotoOptimizer({
+  decode:async()=>({width:4800,height:2400}),includePng:true,maxEdge:2400,maxPixels:4200000,
+  canvas:()=>({getContext:()=>({drawImage(...args){draws.push(args)}}),
+   toBlob(callback,type){callback(new Blob(['smaller'],{type}))}}),
+ });
+ const original={...photo,name:'marked-up.png',type:'image/png'};
+ const result=await optimize(original);
+ assert.equal(result.type,'image/png');
+ assert.equal(result.name,original.name);
+ assert.deepEqual(draws[0].slice(1),[0,0,2400,1200]);
+});

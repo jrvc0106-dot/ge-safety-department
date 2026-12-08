@@ -176,6 +176,7 @@ test('shared report normalization uses local HEIC decoding before remote convers
  const calls=[];
  const context=vm.createContext({
   File,
+  normalizeEvidencePhoto:async file=>file,
   normalizeJhaPhoto:async(file,{normalize})=>normalize(file),
   nativeJhaHeicToJpeg:async file=>{calls.push(file.name);return jpeg},
   ensureHeicConverter:async()=>{throw Error('External converter unavailable')}
