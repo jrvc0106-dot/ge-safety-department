@@ -37,7 +37,7 @@ function fixture({cloudError=false,localWriteFails=false,uploadError=false,editD
   },
   getOfflineDraftFile:async id=>id==='local-evidence'?{name:'image.jpg',type:'image/jpeg',size:8}:null,
   deleteOfflineDraftFiles:async ids=>deleted.push(...ids),
-  draftFileState:files,document:{querySelectorAll:()=>[]},renderDraftFileBadges:()=>{},
+  draftWrites:new Map(),draftFileState:files,document:{querySelectorAll:()=>[]},renderDraftFileBadges:()=>{},
   formDraftKey:()=> 'draft-key',DRAFT_FORMS:{'walk-form':'daily_safety_walk'},
   error:e=>errors.push(e),
  });

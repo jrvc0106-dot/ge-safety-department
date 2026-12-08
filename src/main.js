@@ -1154,6 +1154,7 @@ function recordJhaStage({project,user},stage,started){
 async function syncPendingDraftEvidence(){
  if(globalThis.navigator?.onLine===false||!state.profile?.id||!state.projects.length)return;
  const userId=state.profile.id,allowed=new Set(state.projects.map(x=>x.id)),prefix='ge_draft_v1:'+userId+':';
+ const completedDrafts=new Set();
  for(let i=0;i<localStorage.length;i++){
   const storageKey=localStorage.key(i);if(!storageKey?.startsWith(prefix))continue;
   const originalDraft=localStorage.getItem(storageKey);
@@ -1177,17 +1178,25 @@ async function syncPendingDraftEvidence(){
    }
   }
   if(!uploaded.length)continue;
-  // Do not overwrite edits made while photo uploads were in flight.
-  if(state.profile?.id!==userId||localStorage.getItem(storageKey)!==originalDraft)continue;
-  try{
+  const context=storageKey.slice('ge_draft_v1:'.length);
+  const previous=draftWrites.get(context)||Promise.resolve();
+  const write=previous.catch(()=>{}).then(async()=>{
+   // Recheck after any active form write. Finalization waits for this same
+   // queue before removing draft metadata, so sync cannot recreate a draft.
+   if(state.profile?.id!==userId||localStorage.getItem(storageKey)!==originalDraft)return false;
    const result=await db.from('form_drafts').upsert({
     user_id:userId,project_id:projectId,form_type:type,draft_key:draftKey,
     payload:updated.payload,status:'active',updated_at:updated.updated_at||new Date().toISOString()
    },{onConflict:'user_id,project_id,form_type,draft_key'});
-   if(result.error)continue;
-   if(localStorage.getItem(storageKey)!==originalDraft)continue;
+   if(result.error||localStorage.getItem(storageKey)!==originalDraft)return false;
    localStorage.setItem(storageKey,JSON.stringify(updated));
-  }catch{continue}
+   return true;
+  });
+  draftWrites.set(context,write);
+  try{if(!await write)continue}
+  catch{continue}
+  finally{if(draftWrites.get(context)===write)draftWrites.delete(context)}
+  completedDrafts.add(context);
   // Two stores now have the uploaded evidence paths. Cleanup is safe to retry
   // or skip; an orphaned local file is preferable to lost report evidence.
   const synced=new Set(uploaded);
@@ -1197,9 +1206,10 @@ async function syncPendingDraftEvidence(){
   await deleteOfflineDraftFiles(uploaded).catch(()=>{});
  }
  for(const form of document.querySelectorAll('form[data-auto-draft="true"]')){
-  const files=draftFileState.get(formDraftKey(form,DRAFT_FORMS[form.id],operationalDraftKey(form)))||{};
+  const context=formDraftKey(form,DRAFT_FORMS[form.id],operationalDraftKey(form));
+  const files=draftFileState.get(context)||{};
   renderDraftFileBadges(form,files);
-  if(form.id==='walk-form'&&form.querySelector('.draft-save-status')?.dataset.kind==='local'&&
+  if(form.id==='walk-form'&&completedDrafts.has(context)&&form.querySelector('.draft-save-status')?.dataset.kind==='local'&&
       !Object.values(files).some(group=>group.some(item=>item.localId)))setDraftStatus(form,'Draft synced','saved');
  }
 }
