@@ -91,11 +91,13 @@ test('incident evidence prefers local HEIC decoding and checks size after proces
  const nativeCalls=[];
  const jpeg=new File(['converted'],'camera.jpg',{type:'image/jpeg'});
  const context=vm.createContext({
-  tr,
+  tr,File,normalizeEvidencePhoto:async file=>file,
   async nativeJhaHeicToJpeg(file){nativeCalls.push(file.name);return jpeg},
   normalizeJhaPhoto:async(file,{normalize})=>normalize(file),
-  normalizeReportImage:async()=>{throw Error('External converter unavailable')}
+  ensureHeicConverter:async()=>{throw Error('External converter unavailable')}
  });
+ const shared=ast.body.find(node=>node.id?.name==='normalizeReportImage');
+ vm.runInContext(source.slice(shared.start,shared.end),context);
  vm.runInContext(source.slice(normalizer.start,normalizer.end),context);
  const camera=new File([new Uint8Array(11*1024*1024)],'camera.HEIC');
  assert.equal(await context.normalizeIncidentPhoto(camera),jpeg);

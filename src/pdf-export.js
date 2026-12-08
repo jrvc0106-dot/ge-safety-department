@@ -254,7 +254,8 @@ export async function renderQuickOrientationPdf(container,pageSize,options,rende
     if(!canvas.width||!canvas.height)throw new Error('Unable to render orientation PDF');
     const fit=Math.min(pageSize.inner.width/width,pageSize.inner.height/height);
     const outputWidth=width*fit,outputHeight=height*fit;
-    pdf.addImage(canvas.toDataURL('image/png'),'PNG',options.margin[1]+(pageSize.inner.width-outputWidth)/2,options.margin[0],outputWidth,outputHeight,undefined,'FAST');
+    const raster=reportImages.length&&options.photoQuality?{mime:'image/jpeg',format:'JPEG',quality:Math.max(.92,options.photoQuality)}:{mime:'image/png',format:'PNG'};
+    pdf.addImage(canvas.toDataURL(raster.mime,raster.quality),raster.format,options.margin[1]+(pageSize.inner.width-outputWidth)/2,options.margin[0],outputWidth,outputHeight,undefined,'FAST');
     return pdf.output('blob');
   }finally{if(canvas){canvas.width=0;canvas.height=0}}
 }

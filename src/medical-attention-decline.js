@@ -17,7 +17,7 @@ export function medicalAttentionDeclineFields({ projectName, dateTime, esc }) {
     </div>
     <div class="incident-photo-actions">
       <label class="incident-photo-button">Take Person's Photo<input type="file" name="camera_evidence" accept="image/*" capture="environment"></label>
-      <label class="incident-photo-button">Upload Person's Photo<input type="file" name="evidence" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.heic,.heif"></label>
+      <label class="incident-photo-button">Upload Person's Photo<input type="file" name="evidence" accept="image/*,.heic,.heif,.tif,.tiff"></label>
     </div>
     <div class="incident-checks"><label><input name="decline_confirmed" type="checkbox" required> ${MEDICAL_DECLINE_STATEMENT}</label></div>
   </div>
