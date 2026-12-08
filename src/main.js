@@ -204,7 +204,7 @@ function setDraftStatus(form,text,kind='saved'){
  if(!node){node=document.createElement('div');node.className='draft-save-status';form.prepend(node)}
  node.dataset.kind=kind;node.textContent=text;
 }
-async function persistDraft(form,type,key='default'){
+async function persistDraft(form,type,key='default',{localOnly=false}={}){
  const owner=draftOwner(form,type,key);if(!owner.user||!owner.project||form.dataset.autoDraft==='false')return;
  const context=formDraftKey(form,type,key),userId=owner.user,projectId=owner.project;
  clearTimeout(draftLocalTimers.get(context));draftLocalTimers.delete(context);
@@ -215,7 +215,7 @@ async function persistDraft(form,type,key='default'){
  const previous=draftWrites.get(context)||Promise.resolve();
  const write=previous.catch(()=>{}).then(async()=>{
   if(form.dataset.autoDraft==='false')return;
-  if(globalThis.navigator?.onLine===false){
+  if(localOnly||globalThis.navigator?.onLine===false||(type==='daily_safety_walk'&&Object.values(payload.__files||{}).some(items=>items.some(item=>item.localId)))){
    if(!localSaved){
     setDraftStatus(form,tr('Draft NOT saved. Device storage is full or unavailable.','Borrador NO guardado. El almacenamiento del dispositivo está lleno o no disponible.'),'error');
     throw Error('Offline draft could not be stored on this device.');
@@ -259,7 +259,7 @@ async function uploadDraftFiles(form,type,key,input){
    const ext=file.type.split('/')[1];
    const path=`${owner.user}/${owner.project}/${type}/${encodeURIComponent(key)}/${safeName}/${crypto.randomUUID()}.${ext}`;
    const localId=crypto.randomUUID();
-   let pending=globalThis.navigator?.onLine===false;
+   let pending=type==='daily_safety_walk'||globalThis.navigator?.onLine===false;
    if(!pending){
     attemptedPaths.push(path);
     try{const up=await db.storage.from('draft-evidence').upload(path,file,{contentType:file.type});pending=Boolean(up.error)}
@@ -277,7 +277,13 @@ async function uploadDraftFiles(form,type,key,input){
  }
  const latest=draftFileState.get(ctx)||all;
  draftFileState.set(ctx,{...latest,[input.name]:[...(latest[input.name]||[]),...saved]});
- renderDraftFileBadges(form,draftFileState.get(ctx));await persistDraft(form,type,key);
+ try{await persistDraft(form,type,key,{localOnly:type==='daily_safety_walk'})}
+ catch(cause){
+  draftFileState.set(ctx,latest);
+  await deleteOfflineDraftFiles(localIds).catch(()=>{});
+  throw cause;
+ }
+ renderDraftFileBadges(form,draftFileState.get(ctx));
  for(let i=0;i<saved.length;i++)Object.defineProperty(saved[i],'previewFile',{value:processed[i],configurable:true});
  return saved;
 }
@@ -438,7 +444,14 @@ async function enableAutoDraft(form,type,key='default'){
  form.dataset.autoDraft='true';
  if(form.querySelector('input[type=file][name]'))attachJhaPhotos(form,{
   list:name=>(draftFileState.get(formDraftKey(form,type,key))||{})[name]||[],
-  add:(name,files)=>uploadDraftFiles(form,type,key,{name,files}),
+  add:async(name,files)=>{
+   if(type!=='daily_safety_walk')return uploadDraftFiles(form,type,key,{name,files});
+   const started=performance.now();
+   const items=await uploadDraftFiles(form,type,key,{name,files});
+   recordJhaStage(draftOwner(form,type,key),'photos_local',started);
+   scheduleDraftEvidenceSync();
+   return items;
+  },
   remove:async(name,item)=>{const ctx=formDraftKey(form,type,key),all=draftFileState.get(ctx)||{},previous=all[name]||[];all[name]=previous.filter(photo=>photo.path!==item.path);draftFileState.set(ctx,all);try{await persistDraft(form,type,key)}catch(err){all[name]=previous;throw err}renderDraftFileBadges(form,all);
    // Offline removal must work without a network call. Cleanup failures leave an
    // orphaned temporary file, not a deleted photo returning to the report.
@@ -1036,9 +1049,9 @@ async function runPdfAction(action,button){
   }
 }
 const DOMUS2_PROJECT_ID='cf784e8e-2367-4efc-bb9b-d5e4016fa115';
-function shouldPrepareNewDomusJha(report){
+function shouldPrepareNewJha(report){
  const pending=state.newWalkPdf;
- if(!pending||state.page!=='safetyWalkReport'||state.project!==DOMUS2_PROJECT_ID||
+ if(!pending||state.page!=='safetyWalkReport'||
    pending.id!==state.detail||pending.projectId!==state.project||pending.userId!==state.profile?.id||
    report.dataset.jhaEvidenceMissing==='true')return false;
  delete state.newWalkPdf;
@@ -1085,7 +1098,7 @@ function installReportDocumentActions(){
    };
    bar.appendChild(remove);
   }
-  const prepareOnOpen=report.dataset?.toolKind==='toolbox'||(state.newWalkPdf&&shouldPrepareNewDomusJha(report));
+  const prepareOnOpen=report.dataset?.toolKind==='toolbox'||(state.newWalkPdf&&shouldPrepareNewJha(report));
   {activeJhaPdfReport=report;attachJhaPdfActions(actions,report,{
     run:runPdfAction,
     warm:()=>ensurePdfExporter(),
@@ -1093,7 +1106,13 @@ function installReportDocumentActions(){
     scheduleIdle:task=>{if(report.dataset?.toolKind==='toolbox')setTimeout(task,0);else if(window.requestIdleCallback)window.requestIdleCallback(task,{timeout:1500});else setTimeout(task,250)},
     nextTurn:()=>new Promise(resolve=>setTimeout(resolve,0)),
     progressText:(page,total)=>tr('Preparing PDF… ','Preparando PDF… ')+page+'/'+total,
-    prepare:prepareOnOpen?()=>buildReportPdf(true):null,
+    prepare:prepareOnOpen?async()=>{
+     const owner={project:state.project,user:state.profile?.id};
+     const started=performance.now();
+     const pdf=await buildReportPdf(true);
+     if(report.classList.contains('ge-reference-jha'))recordJhaStage(owner,'pdf_ready',started);
+     return pdf;
+    }:null,
     statusText:{
      preparing:tr('Preparing the final PDF…','Preparando el PDF final…'),
      ready:tr('PDF ready','PDF listo'),
@@ -1123,14 +1142,24 @@ const reportActionObserver=new MutationObserver(()=>{
   if(report){installReportDocumentActions();scheduleNativePdfArchive(report)}
 });
 reportActionObserver.observe(app,{childList:true,subtree:true});
+let draftEvidenceSync=Promise.resolve();
+function scheduleDraftEvidenceSync(){
+ draftEvidenceSync=draftEvidenceSync.catch(()=>{}).then(()=>syncPendingDraftEvidence());
+ void draftEvidenceSync.catch(()=>{});
+}
+function recordJhaStage({project,user},stage,started){
+ try{void recordPerformanceMetric(db,{projectId:project,userId:user,page:'safetyWalk:'+stage,
+  metric:'load',duration:performance.now()-started,attemptId:crypto.randomUUID()})}catch{}
+}
 async function syncPendingDraftEvidence(){
  if(globalThis.navigator?.onLine===false||!state.profile?.id||!state.projects.length)return;
- const allowed=new Set(state.projects.map(x=>x.id)),prefix='ge_draft_v1:'+state.profile.id+':';
+ const userId=state.profile.id,allowed=new Set(state.projects.map(x=>x.id)),prefix='ge_draft_v1:'+userId+':';
  for(let i=0;i<localStorage.length;i++){
   const storageKey=localStorage.key(i);if(!storageKey?.startsWith(prefix))continue;
   const originalDraft=localStorage.getItem(storageKey);
   let record;try{record=JSON.parse(originalDraft||'{}')}catch{continue}
   const parts=storageKey.slice(prefix.length).split(':'),projectId=parts.shift(),type=parts.shift(),draftKey=parts.join(':');
+  if(state.profile?.id!==userId)return;
   if(!allowed.has(projectId)||!record.payload?.__files)continue;
   // Stage uploaded changes separately. Never delete local originals before BOTH
   // cloud metadata and the updated local draft have been confirmed.
@@ -1149,10 +1178,10 @@ async function syncPendingDraftEvidence(){
   }
   if(!uploaded.length)continue;
   // Do not overwrite edits made while photo uploads were in flight.
-  if(localStorage.getItem(storageKey)!==originalDraft)continue;
+  if(state.profile?.id!==userId||localStorage.getItem(storageKey)!==originalDraft)continue;
   try{
    const result=await db.from('form_drafts').upsert({
-    user_id:state.profile.id,project_id:projectId,form_type:type,draft_key:draftKey,
+    user_id:userId,project_id:projectId,form_type:type,draft_key:draftKey,
     payload:updated.payload,status:'active',updated_at:updated.updated_at||new Date().toISOString()
    },{onConflict:'user_id,project_id,form_type,draft_key'});
    if(result.error)continue;
@@ -1167,13 +1196,18 @@ async function syncPendingDraftEvidence(){
   }
   await deleteOfflineDraftFiles(uploaded).catch(()=>{});
  }
- for(const form of document.querySelectorAll('form[data-auto-draft="true"]'))renderDraftFileBadges(form,draftFileState.get(formDraftKey(form,DRAFT_FORMS[form.id],operationalDraftKey(form)))||{});
+ for(const form of document.querySelectorAll('form[data-auto-draft="true"]')){
+  const files=draftFileState.get(formDraftKey(form,DRAFT_FORMS[form.id],operationalDraftKey(form)))||{};
+  renderDraftFileBadges(form,files);
+  if(form.id==='walk-form'&&form.querySelector('.draft-save-status')?.dataset.kind==='local'&&
+      !Object.values(files).some(group=>group.some(item=>item.localId)))setDraftStatus(form,'Draft synced','saved');
+ }
 }
 function flushActiveDrafts(){
  const active=[...document.querySelectorAll('form[data-auto-draft="true"],form[data-auto-draft="initializing"]')];
  for(const form of active){const match=Object.entries(DRAFT_FORMS).find(([id])=>form.id===id);if(match){const [,type]=match,key=operationalDraftKey(form);persistDraft(form,type,key).catch(()=>{})}}
 }
-window.addEventListener('online',()=>{void syncPendingDraftEvidence();flushActiveDrafts()});
+window.addEventListener('online',()=>{flushActiveDrafts();scheduleDraftEvidenceSync()});
 function renderTrackedPage(){render()}
 function navigate(page,detail=null,{replace=false,projectId=state.project}={}){safetyTools.stop();flushActiveDrafts();const projectChanged=projectId!==state.project;state.project=projectId;state.page=page;state.detail=detail;const entry={geSafety:true,page,detail,projectId};if(!restoringHistory){if(replace)history.replaceState(entry,'',location.href);else history.pushState(entry,'',location.href)}if(projectChanged)activateProjectObservations(projectId);if(typeof renderTrackedPage==='function')renderTrackedPage();else render()}
 function switchProject(projectId){if(projectId===state.project||!state.projects.some(p=>p.id===projectId))return;persistSelectedProject(state.session?.user?.id,projectId);navigate('home',null,{replace:true,projectId});scheduleWeeklyTabletBackup()}
@@ -1458,7 +1492,7 @@ async function load(){
  state.project=nextProject;state.projectUserId=userId;
  if(nextProject&&readSelectedProject(userId)!==nextProject)persistSelectedProject(userId,nextProject);
  await loadProjectObservations(state.project,{force:true});
- if(typeof syncPendingDraftEvidence==='function')void syncPendingDraftEvidence();
+ if(typeof scheduleDraftEvidenceSync==='function')scheduleDraftEvidenceSync();
 }
 
 function nav(){return `<div class="toolbar"><select id="project">${state.projects.map(p=>`<option value="${p.id}" ${p.id===state.project?'selected':''}>${esc(p.name)}</option>`).join('')}</select><button id="report">${tr('Daily report','Reporte diario')}</button><button id="new">+ ${tr('Observation','Observación')}</button></div>`}
@@ -2335,6 +2369,7 @@ function attachJhaReview(form,config){
  };
 }
 async function safetyWalk(){const formProjectId=state.project,formUserId=state.profile.id;const viewCurrent=captureView();let weatherReady=false,weatherSnapshot=null,weatherTask=null;if(!['admin','safety_director','safety','supervisor'].includes(state.profile.role))return error(tr('You do not have permission to create this report.','No tiene permiso para crear este reporte.'));const project=state.projects.find(p=>p.id===formProjectId)||{};frame('<section class="observations-shell safety-walk-shell"><div class="section-heading"><div><h1>'+tr('Create Daily Report (JHA)','Crear Daily Report (JHA)')+'</h1><p>'+tr('JHA / Daily Safety Walk — document findings and actions, then use Improve writing to review a proposal.','JHA / Daily Safety Walk — escribe los hallazgos y acciones; después usa Mejorar redacción para revisar una propuesta.')+'</p></div></div><div class="walk-meta"><div><small>'+tr('PROJECT','PROYECTO')+'</small><strong>'+esc(project.name||'—')+'</strong></div><div><small>'+tr('CREATED BY','CREADO POR')+'</small><strong>'+esc(state.profile.name||state.profile.email)+'</strong></div><div><small>'+tr('DATE / TIME','FECHA / HORA')+'</small><strong>'+esc(fmt(new Date().toISOString()))+'</strong></div></div><form id="walk-form"><div class="walk-legend"><span>✓ '+tr('Safe','Seguro')+'</span><span>! '+tr('Unsafe','No seguro')+'</span><span>— N/A</span><button type="button" class="walk-select-all" data-jha-select-all title="'+tr('Mark unanswered items SAFE; you can change or clear each answer.','Marcar SAFE en respuestas pendientes; puedes cambiar o quitar cada respuesta.')+'">✓ '+tr('Select All','Seleccionar todos')+'</button></div><div class="walk-items">'+SAFETY_WALK_ITEMS.map((x,i)=>'<section class="walk-item"><div class="walk-item-head"><div><span class="walk-number">'+(i+1)+'</span><h3>'+esc(x[0])+'</h3><p>'+esc(x[1])+'</p></div><div class="walk-status"><label><input type="radio" name="status_'+i+'" value="safe"> ✓ '+tr('Safe','Seguro')+'</label><label><input type="radio" name="status_'+i+'" value="unsafe"> ! '+tr('Unsafe','No seguro')+'</label><label><input type="radio" name="status_'+i+'" value="na"> N/A</label></div></div><div class="walk-details"><label>'+tr('Hazard / Finding','Peligro / Hallazgo')+'<textarea name="hazard_'+i+'" data-ai-context="'+esc(x[0])+' — Hazard / Finding" maxlength="1200"></textarea></label><label>'+tr('Correction / Action Taken','Corrección / Acción tomada')+'<textarea name="correction_'+i+'" data-ai-context="'+esc(x[0])+' — Correction / Action Taken" maxlength="1200"></textarea></label><label>'+tr('Photos','Fotos')+'<input type="file" name="photos_'+i+'" accept="image/*,.heic,.heif,.tif,.tiff" multiple></label></div></section>').join('')+'</div><section class="card walk-final"><label>'+tr('Overall jobsite condition','Condición general del jobsite')+'<select name="overall_status"><option value="safe">'+tr('Safe','Seguro')+'</option><option value="needs_attention">'+tr('Needs Attention','Necesita atención')+'</option><option value="unsafe">'+tr('Unsafe — Immediate Action Required','No seguro — Acción inmediata requerida')+'</option></select></label><label>'+tr('Inspector summary / notes','Resumen / notas del inspector')+'<textarea name="notes" data-ai-context="JHA inspector summary / notes" maxlength="3000"></textarea></label><div class="jha-ai-review-tools"><button type="button" class="secondary" id="review-jha-ai">✨ '+tr('Review JHA with AI','Revisar JHA con IA')+'</button><p>'+tr('Only unsafe-item notes and the inspector summary are reviewed. Avoid personal or medical details. AI suggestions do not change or save this report.','Solo se revisan las notas de puntos inseguros y el resumen del inspector. Evita datos personales o médicos. Las sugerencias de IA no cambian ni guardan este reporte.')+'</p><div id="jha-ai-review-result" class="jha-ai-review-result" role="status" aria-live="polite" hidden></div></div>'+jhaSignatureFields(tr)+'<button type="submit">'+tr('Complete Daily Safety Walk','Completar Daily Safety Walk')+'</button></section></form></section>');const walkForm=document.querySelector('#walk-form');attachDailyReportBulkStatus(walkForm);attachJhaSignatures(walkForm);attachJhaReview(walkForm,{projectId:formProjectId,items:SAFETY_WALK_ITEMS,lang:state.lang,isCurrent:viewCurrent});weatherTask=captureJobsiteWeather(project).then(snapshot=>{weatherReady=true;weatherSnapshot=snapshot;return snapshot}).catch(err=>{weatherReady=true;console.warn('JHA weather snapshot unavailable',err);return null});document.querySelector('#walk-form').onsubmit=async ev=>{ev.preventDefault();const form=ev.target,b=form.querySelector('button[type="submit"]');if(form.dataset.submitting==='true')return;form.dataset.submitting='true';b.disabled=true;try{
+ const jhaSaveStarted=globalThis.performance?.now()||0;
  const d=new FormData(form),approvals=jhaApprovals(d);
  if(formProjectId===DOMUS2_PROJECT_ID){
   const unsigned=[['safety','Assigned Safety'],['superintendent','Jobsite Superintendent']]
@@ -2342,6 +2377,7 @@ async function safetyWalk(){const formProjectId=state.project,formUserId=state.p
   if(unsigned.length)throw Error('Enter the full name and digital signature for: '+unsigned.map(([,label])=>label).join(', ')+'.');
  }
  if(globalThis.navigator?.onLine===false){
+  if(typeof jhaPhotoController==='function')await jhaPhotoController(form)?.ready();
   await persistDraft(form,'daily_safety_walk','default');
   throw Error('Your JHA draft is saved on this device. Reconnect to finalize it.');
  }
@@ -2359,7 +2395,7 @@ async function safetyWalk(){const formProjectId=state.project,formUserId=state.p
  onStored:path=>uploaded.push(path),
  tooLargeError:()=>Error(tr('This JHA photo is larger than 10 MB after processing.','Esta foto del JHA supera los 10 MB después de procesarse.')),
  concurrency:3
-});if(!weatherForSave&&weatherTask)weatherTask.then(snapshot=>{if(!snapshot)return;return db.from('daily_safety_walks').update({weather_snapshot:snapshot}).eq('id',walkId).eq('project_id',formProjectId)}).then(result=>{if(result?.error)console.warn('Saved JHA weather snapshot could not be updated',result.error)}).catch(err=>console.warn('Saved JHA weather snapshot could not be updated',err));await clearDraft('daily_safety_walk','default',form).catch(err=>console.warn('Saved JHA draft cleanup failed',err));savedAction('Daily report / JHA saved.','Reporte diario / JHA guardado.');if(viewCurrent()){
+});if(typeof recordJhaStage==='function')recordJhaStage({project:formProjectId,user:formUserId},'finalize',jhaSaveStarted);if(!weatherForSave&&weatherTask)weatherTask.then(snapshot=>{if(!snapshot)return;return db.from('daily_safety_walks').update({weather_snapshot:snapshot}).eq('id',walkId).eq('project_id',formProjectId)}).then(result=>{if(result?.error)console.warn('Saved JHA weather snapshot could not be updated',result.error)}).catch(err=>console.warn('Saved JHA weather snapshot could not be updated',err));await clearDraft('daily_safety_walk','default',form).catch(err=>console.warn('Saved JHA draft cleanup failed',err));savedAction('Daily report / JHA saved.','Reporte diario / JHA guardado.');if(viewCurrent()){
  state.newWalkPdf={id:walkId,projectId:formProjectId,userId:formUserId};
  navigate('safetyWalkReport',walkId)
 }}catch(err){

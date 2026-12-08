@@ -71,15 +71,19 @@ test('debounced draft remains attached to its original owner and jobsite',async(
  await t.context.persistDraft(t.form,'incident');assert.equal(t.writes[0].project_id,'job-a');assert.equal(t.writes[0].user_id,'owner');assert.equal(t.writes[0].payload.notes,'original report');assert.ok(t.local.has('ge_draft_v1:owner:job-a:incident:default'));
 });
 test('concurrent draft evidence fields retain both sets of photos after a jobsite change',async()=>{
- const t=draftContext(),gate=deferred(),paths=[];t.context.draftOwner(t.form,'daily_safety_walk','default');
+ const t=draftContext(),gate=deferred(),paths=[],deviceFiles=new Map();t.context.putOfflineDraftFile=async(id,file)=>deviceFiles.set(id,file);t.context.draftOwner(t.form,'daily_safety_walk','default');
  t.context.optimizeJhaPhoto=async file=>file;
  t.context.normalizeJhaPhoto=(file,{normalize})=>normalize(file);
- t.context.normalizeReportImage=async file=>{if(file.name==='first.jpg')await gate.promise;return file};t.context.crypto={randomUUID:()=> String(paths.length)};
+ t.context.normalizeReportImage=async file=>{if(file.name==='first.jpg')await gate.promise;return file};let nextId=0;t.context.crypto={randomUUID:()=>String(++nextId)};
  t.context.db.storage={from:()=>({upload:async path=>{paths.push(path);return {}},remove:async()=>({})})};
  const file=name=>({name,type:'image/jpeg',size:10});
  const first=t.context.uploadDraftFiles(t.form,'daily_safety_walk','default',{name:'photos_0',files:[file('first.jpg')]});
  t.state.project='job-b';const second=t.context.uploadDraftFiles(t.form,'daily_safety_walk','default',{name:'photos_1',files:[file('second.jpg')]});await second;gate.resolve();await first;
- const files=t.context.serializeDraftForm(t.form,'daily_safety_walk').__files;assert.equal(files.photos_0.length,1);assert.equal(files.photos_1.length,1);assert.ok(paths.every(path=>path.startsWith('owner/job-a/')));
+ const files=t.context.serializeDraftForm(t.form,'daily_safety_walk').__files;assert.equal(files.photos_0.length,1);assert.equal(files.photos_1.length,1);assert.deepEqual(paths,[]);
+ assert.equal(deviceFiles.size,2);
+ assert.ok([...files.photos_0,...files.photos_1].every(item=>item.path.startsWith('owner/job-a/')&&deviceFiles.has(item.localId)));
+ const recovered=JSON.parse(t.local.get('ge_draft_v1:owner:job-a:daily_safety_walk:default'));
+ assert.deepEqual(Object.values(recovered.payload.__files).flat().map(item=>deviceFiles.get(item.localId).name).sort(),['first.jpg','second.jpg']);
  await t.context.uploadDraftFiles(t.form,'daily_safety_walk','default',{name:'photos_0',files:[file('third.jpg')]});
  const appended=t.context.serializeDraftForm(t.form,'daily_safety_walk').__files;assert.deepEqual(Array.from(appended.photos_0,x=>x.name),['first.jpg','third.jpg']);assert.equal(appended.photos_1.length,1);
 });
@@ -186,19 +190,19 @@ test('shared report normalization uses local HEIC decoding before remote convers
  assert.deepEqual(calls,['tablet.HEIC']);
 });
 
-test('automatic PDF preparation applies once to the newly saved Domus2 JHA and its creator',()=>{
+test('automatic PDF preparation applies once to newly saved JHA for the same jobsite and creator',()=>{
  const project='cf784e8e-2367-4efc-bb9b-d5e4016fa115';
  const pending={id:'walk',projectId:project,userId:'safety'};
  const state={page:'safetyWalkReport',detail:'walk',project,profile:{id:'another-safety'},newWalkPdf:pending};
  const context=vm.createContext({state,DOMUS2_PROJECT_ID:project});
- vm.runInContext(fn('shouldPrepareNewDomusJha'),context);
- assert.equal(context.shouldPrepareNewDomusJha({dataset:{}}),false);
+ vm.runInContext(fn('shouldPrepareNewJha'),context);
+ assert.equal(context.shouldPrepareNewJha({dataset:{}}),false);
  state.profile.id='safety';state.project='another-project';
- assert.equal(context.shouldPrepareNewDomusJha({dataset:{}}),false);
+ assert.equal(context.shouldPrepareNewJha({dataset:{}}),false);
  state.project=project;
- assert.equal(context.shouldPrepareNewDomusJha({dataset:{jhaEvidenceMissing:'true'}}),false);
- assert.equal(context.shouldPrepareNewDomusJha({dataset:{}}),true);
- assert.equal(context.shouldPrepareNewDomusJha({dataset:{}}),false);
+ assert.equal(context.shouldPrepareNewJha({dataset:{jhaEvidenceMissing:'true'}}),false);
+ assert.equal(context.shouldPrepareNewJha({dataset:{}}),true);
+ assert.equal(context.shouldPrepareNewJha({dataset:{}}),false);
 });
 
 for(const scenario of ['missing signature','offline','changed account'])test('Domus2 JHA preserves the draft on '+scenario,async()=>{
