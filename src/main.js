@@ -1,3 +1,4 @@
+import {getDeviceLocation} from './device-location.js';
 import {mountDesktopCommand} from './desktop-command.js';
 import {mountDesktopNavigation} from './desktop-navigation.js';
 import {mountReportCenterTrainingStatistics} from './report-center-training-statistics.js';
@@ -1629,7 +1630,7 @@ function observationsList(){const rows=state.observations,{open,pending,closed}=
 }
 function correctionsList(){const rows=state.observations.filter(o=>o.project_id===state.project&&o.status==='pending_verification');frame(`<section class="observations-shell"><div class="section-heading"><div><h1>${tr('Corrections','Correcciones')}</h1><p>${tr('Review completed corrective actions before final closure.','Revisa las acciones correctivas completadas antes del cierre final.')}</p></div></div><div class="review-banner"><strong>${rows.length}</strong><span>${tr('Awaiting Safety review','Esperando revisión de Safety')}</span></div><div class="obs-list">${rows.length?rows.map(o=>`<button class="obs-card correction-card" data-id="${o.id}"><div class="obs-card-top"><span class="badge ${esc(o.priority)}">${o.priority==='high'?tr('HIGH','ALTA'):o.priority==='medium'?tr('MEDIUM','MEDIA'):tr('LOW','BAJA')}</span><span class="obs-status">${tr('READY FOR REVIEW','LISTA PARA REVISIÓN')}</span></div><h3>${esc(o.area)}</h3><p class="obs-category">${esc(o.category)}</p><p>${esc(o.description)}</p><div class="obs-meta"><span>${esc(o.assignee?.name||tr('Unassigned','Sin asignar'))}</span><span>${fmt(o.created_at)}</span></div></button>`).join(''):`<div class="empty-state"><strong>${tr('No corrections awaiting review','No hay correcciones esperando revisión')}</strong><p>${tr('Completed corrections will appear here automatically.','Las correcciones completadas aparecerán aquí automáticamente.')}</p></div>`}</div></section>`);document.querySelectorAll('[data-id]').forEach(el=>el.onclick=async()=>{const id=el.dataset.id,current=captureView();await markViewed(id);if(current())navigate('detail',id)})}
 let presenceTimer=null;
-async function updateAppPresence(){if(!state.session||!state.profile||document.visibilityState==='hidden')return;const payload={user_id:state.profile.id,last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()};try{if(navigator.geolocation&&!sessionStorage.getItem('ge_location_denied'))navigator.geolocation.getCurrentPosition(async pos=>{if(state.profile?.id!==payload.user_id||document.visibilityState==='hidden')return;try{await db.from('user_app_presence').upsert({...payload,latitude:pos.coords.latitude,longitude:pos.coords.longitude,location_accuracy_m:pos.coords.accuracy,location_updated_at:new Date().toISOString()})}catch{}},()=>{sessionStorage.setItem('ge_location_denied','1')},{enableHighAccuracy:false,maximumAge:300000,timeout:5000});await db.from('user_app_presence').upsert(payload)}catch{}}
+async function updateAppPresence(){if(!state.session||!state.profile||document.visibilityState==='hidden')return;const payload={user_id:state.profile.id,last_seen_at:new Date().toISOString(),updated_at:new Date().toISOString()};try{await db.from('user_app_presence').upsert(payload)}catch{} }
 function startAppPresence(){if(presenceTimer)return;updateAppPresence();presenceTimer=setInterval(updateAppPresence,60000)}
 
 async function readStickerNumber(file){
@@ -2252,12 +2253,7 @@ async function captureHomeWeather(project){
  if(weather){weather.location_source='project';homeWeatherCache.set(key,{weather,savedAt:Date.now()});return weather}
  if(String(project?.address||'').trim())return null;
  try{
-  const coordinates=await new Promise(resolve=>{
-   if(!navigator.geolocation||!window.isSecureContext)return resolve(null);
-   let done=false;const finish=value=>{if(done)return;done=true;clearTimeout(timer);resolve(value)};
-   const timer=setTimeout(()=>finish(null),5500);
-   navigator.geolocation.getCurrentPosition(position=>finish(position.coords),()=>finish(null),{enableHighAccuracy:false,maximumAge:600000,timeout:5000});
-  });
+  const coordinates=(await getDeviceLocation({requestPermission:true}))?.coords;
   if(coordinates){
    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),7000);
    try{
@@ -2277,12 +2273,7 @@ async function captureToolboxWeather(project){
  // Only the weather summary is saved, never the coordinates.
  try{
   if(window.isSecureContext&&navigator.geolocation){
-   const coords=await new Promise(resolve=>{
-    let completed=false;
-    const finish=value=>{if(completed)return;completed=true;clearTimeout(timer);resolve(value)};
-    const timer=setTimeout(()=>finish(null),8500);
-    navigator.geolocation.getCurrentPosition(p=>finish(p.coords),()=>finish(null),{enableHighAccuracy:false,maximumAge:600000,timeout:7500});
-   });
+   const coords=(await getDeviceLocation({requestPermission:true}))?.coords;
    if(coords){
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),7500);
     try{
