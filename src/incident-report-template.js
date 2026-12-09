@@ -57,12 +57,19 @@ export function renderIncidentReport(r,photos,{tr,esc,fmt,employeePhotos=[]}){
    ['Documented by',r.investigator_name||r.creator?.name],['General contractor',r.project?.general_contractor],
   ]);
   const orientation=orientationSnapshot(r.employee_orientation_snapshot);
+  const personName=String(r.employee_name||'').trim();
+  const personJobTitle=String(r.employee_job_title||'').trim();
   return `<article class="report professional-report incident-pdf incident-reference" data-incident-type="near_miss">
     <header class="ir-head"><img src="/ge-logo.png" alt="G&E Florida Contractors"><div><strong>G&E FLORIDA CONTRACTORS</strong><small>SAFETY DEPARTMENT</small></div></header>
-    <div class="ir-title"><h1>${esc(title)}</h1><b>${text(r.report_number)}</b></div>
+    <div class="ir-title"><h1>${esc(title)}</h1><b>${text(r.report_number)}</b>
+      ${personName||personJobTitle?`<div class="ir-near-miss-person">
+        ${personName?`<span>Person at Risk</span><strong class="ir-person-name">${esc(personName)}</strong>`:''}
+        ${personJobTitle?`<p>Job Title / Trade · ${esc(personJobTitle)}</p>`:''}
+      </div>`:''}
+    </div>
     ${section('Event details',grid(eventDetails)+narrative(present([['Activity before the event',r.activity_before]]))+keyNarrative)}
     ${actions.length?section('Actions taken',narrative(actions)):''}
-    ${optionalGrid('People involved',[['Employee / person',r.employee_name],['Job title / trade',r.employee_job_title],['Company',r.employee_company],['Supervisor / foreman',r.supervisor_name]])}
+    ${optionalGrid('People involved',[['Company',r.employee_company],['Supervisor / foreman',r.supervisor_name]])}
     ${orientation?section('Registered Safety Orientation',renderOrientationRecord(orientation,employeePhotos,{tr,esc})):''}
     ${optionalGrid('Additional details',[
       ['Injury / illness description',r.injury_illness_description],['Body part affected',r.body_part],['Object / substance involved',r.object_substance],

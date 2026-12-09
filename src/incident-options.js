@@ -29,6 +29,7 @@ export function incidentTypeLabel(value,tr){const labels={injury:['Injury / acci
 export function attachIncidentOptions(form,tr){
  const type=form.elements.namedItem('incident_type');
  const modeSections=form.querySelectorAll('[data-incident-only]');
+ const nearMissPerson=form.querySelector('[data-near-miss-person]');
  const modeTitles=[...form.querySelectorAll('[data-near-miss-title]')].map(el=>[el,el.textContent,el.dataset.nearMissTitle]);
  const shell=form.closest?.('.incident-shell');
  const heading=shell?.querySelector('[data-incident-heading]');
@@ -41,6 +42,7 @@ export function attachIncidentOptions(form,tr){
   previousMode=near;
   if(form.dataset)form.dataset.nearMissMode=String(near);
   for(const section of modeSections){section.hidden=near;section.disabled=near}
+  if(nearMissPerson){nearMissPerson.hidden=!near;nearMissPerson.disabled=!near}
   for(const [el,standard,compact] of modeTitles)el.textContent=near?compact:standard;
   if(heading)heading.textContent=near?tr('Near Miss / Close Call','Near Miss / Casi accidente'):defaultHeading;
   if(intro)intro.hidden=near;
