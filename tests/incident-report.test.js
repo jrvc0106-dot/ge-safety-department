@@ -14,8 +14,10 @@ test('Near Miss controls follow restored classification without clearing fields'
  attachIncidentOptions(form,tr);assert.equal(potential.hidden,false);assert.equal(label.textContent,'Potential severity');assert.equal(buttons[1]['aria-pressed'],'true');type.value='injury';update();assert.equal(potential.hidden,true);assert.equal(label.textContent,'Severity');type.value='near_miss';update();assert.equal(potential.hidden,false);
 });
 test('Near Miss report preserves mechanism, captions and retained investigation fields without retired consequences',()=>{
- const html=renderIncidentReport({incident_type:'near_miss',accident_mechanism:'falling_object',potential_outcome:'Could strike a worker',severity:'serious',report_number:'NM-42',project:{name:'Job',address:'Miami'},witnesses:[{name:'Witness',statement:'Saw the object'}],corrective_actions:'Secure materials',supervisor_name:'Foreman'},[{url:'blob:photo',caption:'<unsafe & object>'}],{tr,esc,fmt:x=>x||''});
+ const html=renderIncidentReport({incident_type:'near_miss',employee_name:'Ana Ruiz',employee_job_title:'Foreperson',accident_mechanism:'falling_object',potential_outcome:'Could strike a worker',severity:'serious',report_number:'NM-42',project:{name:'Job',address:'Miami'},witnesses:[{name:'Witness',statement:'Saw the object'}],corrective_actions:'Secure materials',supervisor_name:'Foreman'},[{url:'blob:photo',caption:'<unsafe & object>'}],{tr,esc,fmt:x=>x||''});
  for(const text of ['Near Miss Report By G&amp;E','Falling object','Saw the object','Secure materials','Foreman','&lt;unsafe &amp; object&gt;'])assert.ok(html.includes(text),text);
+ assert.match(html,/<strong class="ir-person-name">Ana Ruiz<\/strong>/);
+ assert.match(html,/Job Title \/ Trade · Foreperson/);
  assert.ok(html.includes('data-incident-type="near_miss"'));assert.ok(!html.includes('<unsafe'));assert.ok(!html.includes('Could strike a worker'));
  const headings=[...html.matchAll(/<h2><span>(\d+)<\/span>/g)].map(x=>Number(x[1]));assert.deepEqual(headings,Array.from({length:headings.length},(_,i)=>i+1));
 });
@@ -45,7 +47,7 @@ function setup(extra={},cleanupFails=false,{photos={},normalize=async file=>file
  const context=vm.createContext({url:'https://example.supabase.co',key:'test-key',reportApprovals,reportSignaturesReport,mountReportSignatures(){},attachAggregateSignatures:async()=>{},enableAutoDraft(){},clearDraft(){},confirmAction(){},MEDICAL_DECLINE,MEDICAL_DECLINE_MODE,medicalAttentionDeclineFields,medicalAttentionDeclinePayload,state:{detail,project:'job',profile:{id:'owner',name:'Safety'},projects:[{id:'job'}]},captureView:()=>()=>true,frame(html){markup=html},tr,esc,db,document:{querySelector:s=>s==='#severe-warning'?warning:form},attachIncidentOptions(){},attachIncidentEmployee(){},attachIncidentAI(){},signedDisplayImage(){},orientationSnapshot,ACCIDENT_MECHANISMS,FormData:class{get(name){return values[name]||''}},draftFilesFor:async(_form,_type,_key,name)=>photos[name]||[],normalizeIncidentPhoto:normalize,localDateKey:()=> '20260930',crypto:{randomUUID:()=> 'abc123'},clearDraft:async()=>{if(cleanupFails)throw Error('Cleanup offline')},savedAction(){writes.push({saved:true})},navigate(){},error:err=>errors.push(err.message),console:{warn(){}}});
  vm.runInContext(formSource,context);context.incidentReportForm();return {writes,errors,form,markup,submit:()=>form.onsubmit({preventDefault(){}})};
 }
-test('Near Miss saves its mechanism with a separate report number and omits retired consequences',async()=>{const t=setup();await t.submit();assert.deepEqual(t.errors,[]);const p=t.writes.find(x=>x.payload)?.payload;assert.equal(p.incident_type,'near_miss');assert.equal(p.accident_mechanism,'falling_object');assert.equal(p.potential_outcome,null);assert.match(p.report_number,/^NM-/);assert.ok(t.writes.some(x=>x.update?.status==='final'))});
+test('Near Miss saves its mechanism with a separate report number and omits retired consequences',async()=>{const t=setup({near_miss_person_name:'  Ana Ruiz  ',near_miss_person_job_title:'  Foreperson  '});await t.submit();assert.deepEqual(t.errors,[]);const p=t.writes.find(x=>x.payload)?.payload;assert.equal(p.employee_name,'Ana Ruiz');assert.equal(p.employee_job_title,'Foreperson');assert.equal(p.incident_type,'near_miss');assert.equal(p.accident_mechanism,'falling_object');assert.equal(p.potential_outcome,null);assert.match(p.report_number,/^NM-/);assert.ok(t.writes.some(x=>x.update?.status==='final'))});
 test('Near Miss with documented injury outcomes preserves draft and refuses conflicting classification',async()=>{const t=setup({amputation:'on'});await t.submit();assert.equal(t.writes.length,0);assert.equal(t.errors.length,1);assert.equal(t.form.dataset.submitting,undefined)});
 test('saved final incident survives a later draft cleanup failure',async()=>{const t=setup({incident_type:'injury'},true);await t.submit();assert.deepEqual(t.errors,[]);assert.ok(t.writes.some(x=>x.update?.status==='final'));assert.ok(!t.writes.some(x=>x.delete))});
 
@@ -169,7 +171,11 @@ test('Near Miss shows only essential fields and excludes accident-only draft val
   assert.ok(form.elements.exact_location.required);
   assert.ok(form.elements.what_happened.required);
   assert.equal(form.elements.medical_treatment_custom.willValidate,false);
+  form.elements.near_miss_person_name.value='Ana Ruiz';
+  form.elements.near_miss_person_job_title.value='Foreperson';
   const data=new FormData(form);
+  assert.equal(data.get('near_miss_person_name'),'Ana Ruiz');
+  assert.equal(data.get('near_miss_person_job_title'),'Foreperson');
   assert.equal(data.get('incident_type'),'near_miss');
   assert.equal(data.get('employee_name'),null);
   assert.equal(data.get('medical_treatment_choice'),null);
@@ -178,6 +184,7 @@ test('Near Miss shows only essential fields and excludes accident-only draft val
   form.elements.incident_type.dispatchEvent(new Event('change',{bubbles:true}));
   assert.equal(document.querySelector('h1').textContent,'Create Incident / Accident Report');
   assert.equal(new FormData(form).get('employee_name'),'Incident draft employee');
+  assert.equal(new FormData(form).get('near_miss_person_name'),null);
   assert.equal(form.querySelector('details[data-incident-witnesses]').open,true);
  }finally{dom.window.close()}
 });
