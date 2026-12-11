@@ -28,8 +28,8 @@ article.report.wood-reshoring-report{max-width:816px;padding:0;background:#fff;c
 
 article.report.wood-reshoring-report{padding:0!important}
 .wood-reshoring-report .wr-sheet > header{
- position:static;padding:0 0 6px;box-shadow:none;border:0;border-bottom:2px solid #b51c2a;
- background:#fff;color:#202830;
+ position:static!important;padding:0 0 6px!important;box-shadow:none!important;border:0!important;border-bottom:2px solid #b51c2a!important;
+ background:#fff!important;color:#202830!important;
 }
 .wood-reshoring-report .wr-sheet > h2{color:#fff!important;background:#3a434c!important}
 .wood-reshoring-report .wr-sheet > footer{margin-top:auto}
