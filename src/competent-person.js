@@ -1,5 +1,6 @@
 import {reportApprovals} from './report-signatures.js';
 
+export const COMPETENT_PERSON_PDF_LAYOUT=2;
 export const COMPETENT_PERSON_TYPE='competent_person_jobside';
 export const COMPETENT_PERSON_NAME='Competent Person At JobSide';
 export const COMPETENT_PERSON_REFERENCE='29 CFR 1926.32(f) | 1926.20(b)(2) | Subpart P (1926.650–652)';
@@ -47,7 +48,7 @@ export function competentPersonPayload(data,{project,userId,reportNumber,now}){
 export function renderCompetentPerson(record,esc){
  const data=record.approvals?.competent_person;
  if(!data)throw Error('This designation is missing its certificate data.');
- return `<article class="report professional-report competent-person-report" data-competent-person-pdf data-ge-report-date="${esc(data.effective_date)}">
+ return `<article class="report professional-report competent-person-report" data-competent-person-pdf="${COMPETENT_PERSON_PDF_LAYOUT}" data-ge-report-date="${esc(data.effective_date)}">
  <div class="competent-person-report-heading"><h1>Competent Person Designation</h1><span class="eq-doc"><b>${esc(record.report_number)}</b></span></div>
  <iframe title="Competent Person Designation PDF"></iframe>
  </article>`;

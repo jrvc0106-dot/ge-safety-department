@@ -45,3 +45,18 @@ test('the designation form uses its own equipment draft key and the certificate 
  assert.equal(form.querySelectorAll('input[type=checkbox]').length,4);
  dom.window.close();
 });
+
+test('long designation fields stay on one Letter page and keep the certificate filename',async()=>{
+ const {reportExportFilename}=await import('../src/report-export-filename.js');
+ const record=build({
+  employee_name:'María Guadalupe Hernández de la Cruz y Santiago de los Ángeles',
+  job_title:'Lead Construction Safety and Excavation Operations Coordinator',
+  authorized_area:'North Deck, East Excavation and all designated pedestrian access routes',
+  limitations:'Temporary designation limited to construction safety and excavation oversight in the designated work areas during normal hours under approved site plans.',
+ });
+ const template=await readFile(new URL('../src/assets/competent-person-designation.pdf',import.meta.url));
+ const result=await PDFDocument.load(await fillCompetentPersonPdf(template,record));
+ assert.equal(result.getPageCount(),1);
+ assert.equal(reportExportFilename({title:'Competent Person Designation',originalDate:'2026-12-11',reportType:'equipment_inspection'}),
+  'Competent Person Designation 12.11.2026 By G&E.pdf');
+});
