@@ -2,7 +2,7 @@
 #reshoring-details{min-inline-size:0}
 .wr-hold{color:#a51420}
 article.report.wood-reshoring-report{max-width:816px;padding:0;background:#fff;color:#38424b}
-.wr-sheet{display:flex;flex-direction:column;box-sizing:border-box;min-height:1000px;padding:16px 26px 10px;background:#fff;color:#38424b;font:11px/1.35 Arial,sans-serif;overflow-wrap:anywhere}
+.wr-sheet{display:flex;flex-direction:column;box-sizing:border-box;min-height:1000px;padding:16px 26px 10px;background:#fff;color:#38424b;font:11.5px/1.38 Arial,sans-serif;overflow-wrap:anywhere}
 .wr-sheet + .wr-sheet{border-top:1px solid #aeb7c0}
 .wr-sheet header,.wr-sheet footer{display:flex;justify-content:space-between;align-items:center}
 .wr-sheet header{min-height:58px;border-bottom:2px solid #b51c2a;margin-bottom:15px;text-align:right}
@@ -12,7 +12,7 @@ article.report.wood-reshoring-report{max-width:816px;padding:0;background:#fff;c
 .wr-sheet p{margin:2px 5px}
 .wr-meta{display:grid;grid-template-columns:1fr 1fr;gap:1px 4px;margin:7px 0 2px}
 .wr-sheet table{width:100%;border-collapse:collapse;margin-bottom:4px}
-.wr-sheet th,.wr-sheet td{border:1px solid #9ba6b2;padding:4px 6px;text-align:left}
+.wr-sheet th,.wr-sheet td{border:1px solid #9ba6b2;padding:5px 6px;text-align:left}
 .wr-sheet th{background:#e4e8eb;font-weight:400}
 .wr-sheet th:not(:first-child),.wr-sheet td:not(:first-child){width:7%;text-align:center}
 .wr-sheet td.pass{color:#16633e}.wr-sheet td.fail{color:#a51420}
@@ -22,7 +22,10 @@ article.report.wood-reshoring-report{max-width:816px;padding:0;background:#fff;c
 .wr-sheet .report-signatures strong,.wr-sheet .report-signatures small{display:block}
 .wr-photos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .wr-photos figure{margin:0;padding:6px;border:1px solid #9ba6b2}
-.wr-photo-frame{display:flex;align-items:center;justify-content:center;height:280px;min-width:0}
+.wr-photo-frame{display:flex;align-items:center;justify-content:center;height:360px;min-width:0}
+.wr-photos figure:only-child{grid-column:1 / -1}
+.wr-photos figure:only-child .wr-photo-frame{height:730px}
+.wr-photos figure:nth-last-child(2):first-child,.wr-photos figure:nth-child(2):last-child{grid-column:1 / -1}
 .wr-photo-frame img{display:block;width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain}
 #equipment-form .jha-approval[hidden]{display:none}
 #equipment-checklist h3{margin:14px 0 6px;font-size:14px}
