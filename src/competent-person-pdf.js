@@ -8,9 +8,12 @@ const signDate=value=>value?new Intl.DateTimeFormat('en-US',{timeZone:'America/N
 export async function fillCompetentPersonPdf(template,record){
  const d=record.approvals?.competent_person;
  if(!d)throw Error('Designation details are unavailable.');
- const pdf=await PDFDocument.load(template);
- const [page]=pdf.getPages();
- if(pdf.getPageCount()!==1||page.getWidth()!==612||page.getHeight()!==792)throw Error('The designation template must be one US Letter page.');
+ const original=await PDFDocument.load(template);
+ const [sourcePage]=original.getPages();
+ if(original.getPageCount()!==1||sourcePage.getWidth()!==612||sourcePage.getHeight()!==792)throw Error('The designation template must be one US Letter page.');
+ const pdf=await PDFDocument.create();
+ const [page]=await pdf.copyPages(original,[0]);
+ pdf.addPage(page);
  const font=await pdf.embedFont(StandardFonts.Helvetica);
  function text(value,x,y,width,size=10,minSize=6.5){
   const content=String(value??'').replace(/\s+/g,' ').trim();
@@ -48,5 +51,6 @@ export async function fillCompetentPersonPdf(template,record){
   text(signDate(d.signed_at),x+76,86,100,8);
  }
  pdf.setTitle('G&E | Competent Person Designation');
- return pdf.save();
+ pdf.setAuthor('G&E Safety Department');
+ return pdf.save({useObjectStreams:false});
 }
