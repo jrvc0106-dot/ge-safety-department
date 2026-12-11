@@ -25,3 +25,11 @@ article.report.wood-reshoring-report{max-width:816px;padding:0;background:#fff;c
 .wr-photos img{display:block;width:100%;height:280px;object-fit:contain}
 #equipment-form .jha-approval[hidden]{display:none}
 #equipment-checklist h3{margin:14px 0 6px;font-size:14px}
+
+article.report.wood-reshoring-report{padding:0!important}
+.wood-reshoring-report .wr-sheet > header{
+ position:static!important;padding:0 0 6px!important;box-shadow:none!important;border:0!important;border-bottom:2px solid #b51c2a!important;
+ background:#fff!important;color:#202830!important;
+}
+.wood-reshoring-report .wr-sheet > h2{color:#fff!important;background:#3a434c!important}
+.wood-reshoring-report .wr-sheet > footer{margin-top:auto}
