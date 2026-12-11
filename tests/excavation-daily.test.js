@@ -1,3 +1,4 @@
+import {COMPETENT_PERSON_TYPE,COMPETENT_PERSON_NAME} from '../src/competent-person.js';
 import {RESHORING_TYPE} from '../src/wood-reshoring.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,7 +45,7 @@ test('excavation PDF omits legacy equipment fields and groups corrective actions
   corrective_action:'Corrected onsite',photos:[{path:'a'},{path:'b'},{path:'c'}]};
  const query={select(){return this},eq(){return this},single:async()=>({data:row})};
  let markup;
- const context=vm.createContext({RESHORING_TYPE,captureView:()=>()=>true,db:{from:()=>query},state:{},
+ const context=vm.createContext({COMPETENT_PERSON_TYPE,COMPETENT_PERSON_NAME,RESHORING_TYPE,captureView:()=>()=>true,db:{from:()=>query},state:{},
   tr:x=>x,esc:x=>String(x??''),HOTWORK_TYPE:'hotwork',equipmentInspectionTypes:{},equipmentReportDate:()=> 'Nov 26, 2026',
   signedDisplayImage:async()=>'/sample.jpg',reportSignaturesReport:()=>'<div>Signatures</div>',frame:html=>{markup=html}});
  vm.runInContext(source.slice(start,end),context);
