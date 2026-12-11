@@ -22,7 +22,8 @@ article.report.wood-reshoring-report{max-width:816px;padding:0;background:#fff;c
 .wr-sheet .report-signatures strong,.wr-sheet .report-signatures small{display:block}
 .wr-photos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .wr-photos figure{margin:0;padding:6px;border:1px solid #9ba6b2}
-.wr-photos img{display:block;width:100%;height:280px;object-fit:contain}
+.wr-photo-frame{display:flex;align-items:center;justify-content:center;height:280px;min-width:0}
+.wr-photo-frame img{display:block;width:auto;height:auto;max-width:100%;max-height:100%;object-fit:contain}
 #equipment-form .jha-approval[hidden]{display:none}
 #equipment-checklist h3{margin:14px 0 6px;font-size:14px}
 
