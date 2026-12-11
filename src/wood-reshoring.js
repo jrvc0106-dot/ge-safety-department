@@ -95,7 +95,7 @@ export function renderWoodReshoring(r,photos,esc,tr){
  const notes=list.map((row,index)=>({...row,index})).filter(row=>row.note);
  const supplements=[
   ...Array.from({length:Math.ceil(notes.length/3)},(_,i)=>`<h1>CHECKLIST NOTES</h1>${notes.slice(i*3,i*3+3).map(row=>line(`Item ${row.index+1} · ${value(row.item)}`,row.note)).join('')}`),
-  ...Array.from({length:Math.ceil(photos.length/4)},(_,i)=>`<h1>PHOTO EVIDENCE</h1><div class="wr-photos">${photos.slice(i*4,i*4+4).map((src,j)=>`<figure><img src="${esc(src)}" alt="Inspection evidence"><figcaption>Photo ${i*4+j+1}</figcaption></figure>`).join('')}</div>`),
+  ...Array.from({length:Math.ceil(photos.length/4)},(_,i)=>`<h1>PHOTO EVIDENCE</h1><div class="wr-photos">${photos.slice(i*4,i*4+4).map((src,j)=>`<figure><div class="wr-photo-frame"><img src="${esc(src)}" alt="Inspection evidence"></div><figcaption>Photo ${i*4+j+1}</figcaption></figure>`).join('')}</div>`),
  ];
  const sheets=[`<h1>TEMPORARY WOOD RE-SHORING<br>SAFETY INSPECTION</h1>
  ${line('Project:',[r.project?.name,d.project_address].filter(Boolean).join(' | '))}
