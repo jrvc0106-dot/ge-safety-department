@@ -40,7 +40,7 @@ export function reportName(label,{reportType,equipmentType}={}){
   .replace(/\.pdf$/i,'').replace(/\s+By\s+G\s*&\s*E\s*$/i,'')
   .replace(/\s+\d{1,2}[./]\d{1,2}[./]\d{4}$/,'')
   .replace(/\s+/g,' ').trim();
- if(reportType==='equipment_inspection'&&!/\b(report|inspection)\b/i.test(title)){
+ if(reportType==='equipment_inspection'&&!/\b(report|inspection|designation)\b/i.test(title)){
   const kind=String(equipmentType||title||'Equipment').trim();
   title=kind+' Daily Report';
  }

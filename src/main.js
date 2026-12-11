@@ -1,4 +1,4 @@
-import {COMPETENT_PERSON_TYPE,COMPETENT_PERSON_NAME,competentPersonForm,competentPersonPayload,renderCompetentPerson} from './competent-person.js';
+import {COMPETENT_PERSON_PDF_LAYOUT,COMPETENT_PERSON_TYPE,COMPETENT_PERSON_NAME,competentPersonForm,competentPersonPayload,renderCompetentPerson} from './competent-person.js';
 import competentPersonTemplate from './assets/competent-person-designation.pdf?url';
 import './competent-person.css';
 import {RESHORING_TYPE,RESHORING_DEFINITION,collectReshoring,mf2ReshoringProject,renderWoodReshoring,reshoringForm,reshoringItems,reshoringChecklistHeading} from './wood-reshoring.js';
@@ -666,7 +666,7 @@ async function registerFinalReport(blob,report,meta=currentReportIdentity(report
  const revision=Math.max(0,nextVersion-1),safe=meta.reportNumber.replace(/[^a-z0-9_-]+/gi,'-');
  const path=`${meta.projectId}/${meta.reportType}/${safe}-REV-${revision}-${Date.now()}.pdf`;
  const stored=await db.storage.from('final-reports').upload(path,blob,{contentType:'application/pdf',cacheControl:'3600',upsert:false});if(stored.error)throw stored.error;
- const doc=await db.from('report_documents').insert({project_id:meta.projectId,report_type:meta.reportType,source_id:meta.sourceId,report_number:meta.reportNumber,title:meta.title,document_status:'final',version:nextVersion,snapshot:{generated_at:new Date().toISOString(),original_report_date:originalReportDateFromElement(report),language:state.lang,source_page:meta.sourcePage,revision},pdf_path:path,created_by:meta.creatorId,finalized_by:meta.creatorId,finalized_at:new Date().toISOString()}).select('id,pdf_path,report_number,version').single();
+ const doc=await db.from('report_documents').insert({project_id:meta.projectId,report_type:meta.reportType,source_id:meta.sourceId,report_number:meta.reportNumber,title:meta.title,document_status:'final',version:nextVersion,snapshot:{generated_at:new Date().toISOString(),original_report_date:originalReportDateFromElement(report),language:state.lang,source_page:meta.sourcePage,competent_person_layout:report.dataset?.competentPersonPdf?Number(report.dataset.competentPersonPdf):undefined,revision},pdf_path:path,created_by:meta.creatorId,finalized_by:meta.creatorId,finalized_at:new Date().toISOString()}).select('id,pdf_path,report_number,version').single();
  if(doc.error){await db.storage.from('final-reports').remove([path]);throw doc.error}
  const event=await db.from('report_document_events').insert({report_document_id:doc.data.id,actor_id:meta.creatorId,event_type:nextVersion===1?'finalized':'revision_created',detail:{source_page:meta.sourcePage,revision,previous_version:nextVersion>1?nextVersion-1:null}});
  if(event.error)console.warn('Document event log failed',event.error);
@@ -2250,7 +2250,8 @@ async function archiveEquipmentTemplatePdf(id,report,viewCurrent){
    .order('version',{ascending:false}).limit(10);
   if(docs.error)throw docs.error;
   if(!viewCurrent()||document.querySelector('article.report')!==report||
-   (docs.data||[]).some(doc=>doc.pdf_path&&doc.snapshot?.source_page==='equipmentInspectionReport'))return;
+   (docs.data||[]).some(doc=>doc.pdf_path&&doc.snapshot?.source_page==='equipmentInspectionReport'&&
+    (!report.dataset.competentPersonPdf||doc.snapshot?.competent_person_layout===Number(report.dataset.competentPersonPdf))))return;
   await buildReportPdf(true);
  }catch(err){
   console.error('Equipment template PDF archive failed',err);
@@ -2900,9 +2901,12 @@ async function reportCenter(){
  for(const row of obs)sourceDates.set('observation:'+row.id,row.created_at);
  const registered=(docs.data||[]).map(d=>({...d,original_report_date:
   sourceDates.get(d.report_type+':'+d.source_id)||d.snapshot?.original_report_date||d.created_at})),
-  archivedPdfs=indexFinalPdfDocuments(registered.filter(doc=>
-   doc.report_type!=='equipment_inspection'||doc.snapshot?.source_page==='equipmentInspectionReport'||
-   !equipmentRows.some(row=>row.id===doc.source_id&&[RESHORING_TYPE,COMPETENT_PERSON_TYPE].includes(row.equipment_type))),state.project),
+  archivedPdfs=indexFinalPdfDocuments(registered.filter(doc=>{
+   if(doc.report_type!=='equipment_inspection')return true;
+   const kind=equipmentRows.find(row=>row.id===doc.source_id)?.equipment_type;
+   if(kind===COMPETENT_PERSON_TYPE)return doc.snapshot?.competent_person_layout===COMPETENT_PERSON_PDF_LAYOUT;
+   return kind!==RESHORING_TYPE||doc.snapshot?.source_page==='equipmentInspectionReport';
+  }),state.project),
   finalCount=registered.filter(d=>d.document_status==='final').length,
   reviewCount=registered.filter(d=>['submitted','under_review'].includes(d.document_status)).length;
  if(!viewCurrent())return;
