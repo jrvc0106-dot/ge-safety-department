@@ -1,3 +1,6 @@
+import {COMPETENT_PERSON_TYPE,COMPETENT_PERSON_NAME,competentPersonForm,competentPersonPayload,renderCompetentPerson} from './competent-person.js';
+import competentPersonTemplate from './assets/competent-person-designation.pdf?url';
+import './competent-person.css';
 import {RESHORING_TYPE,RESHORING_DEFINITION,collectReshoring,mf2ReshoringProject,renderWoodReshoring,reshoringForm,reshoringItems,reshoringChecklistHeading} from './wood-reshoring.js';
 import './wood-reshoring.css';
 import {mountDesktopCommand} from './desktop-command.js';
@@ -114,7 +117,7 @@ const tr=(en,es)=>en;
 const mobileExperience=geOnePhoneDevice()?null:installMobileExperience({win:window,doc:document});
 const appearanceTheme=installAppearanceTheme({win:window,doc:document});
 // Capture finalization before form-specific submit handlers without changing draft saving.
-const FINALIZATION_FORM_KINDS={'walk-form':'daily','inventory-form':'inventory','equipment-form':'equipment','incident-form':'incident','discipline-form':'discipline','observation':'observation','correction':'correction'};
+const FINALIZATION_FORM_KINDS={'walk-form':'daily','inventory-form':'inventory','equipment-form':'equipment','competent-person-form':'competent_person','incident-form':'incident','discipline-form':'discipline','observation':'observation','correction':'correction'};
 document.addEventListener('submit',event=>{
  const form=event.target;
  let kind=FINALIZATION_FORM_KINDS[form?.id];
@@ -164,6 +167,7 @@ const DRAFT_FORMS={
  'walk-form':'daily_safety_walk',
  'incident-form':'incident',
  'equipment-form':'equipment_inspection',
+ 'competent-person-form':'equipment_inspection',
  'discipline-form':'disciplinary_action',
  'inventory-form':'inventory_item'
 };
@@ -395,9 +399,10 @@ async function restoreDraft(form,type,key='default'){
  if(!form.isConnected||draftContextKey(type,key)!==restoreContext)return false;
  const source=!cloud?local:!local?cloud:(new Date(cloud.updated_at)>=new Date(local.updated_at)?cloud:local);
  if(!source?.payload)return false;
- const restored=type==='equipment_inspection'?{...source.payload,inspection_at:restoredEquipmentDate(source.payload.inspection_at,new Date())}:source.payload;
+ const resetEquipmentDate=type==='equipment_inspection'&&form.id!=='competent-person-form';
+ const restored=resetEquipmentDate?{...source.payload,inspection_at:restoredEquipmentDate(source.payload.inspection_at,new Date())}:source.payload;
  applyDraftForm(form,restored);
- if(type==='equipment_inspection'&&restored.inspection_at!==source.payload.inspection_at){
+ if(resetEquipmentDate&&restored.inspection_at!==source.payload.inspection_at){
   const dateNotice=document.createElement('div');dateNotice.className='equipment-date-notice';dateNotice.textContent=tr('Older draft restored. Inspection date/time was reset to today in Florida; please verify it before submitting.','Borrador anterior recuperado. La fecha y hora de la inspección se actualizaron a hoy en Florida; verifíquelas antes de finalizar.');
   form.querySelector('[name="inspection_at"]')?.closest('label')?.append(dateNotice);
  }
@@ -747,9 +752,8 @@ async function buildReportPdf(highQuality=false){
   // Decode/verify existing evidence while PDF libraries load: these are
   // independent tasks. Keep the same image integrity guard and render only
   // once both finish. This never changes photo pixels, layout or resolution.
-  const [html2pdf]=await Promise.all([ensurePdfExporter(),waitForReportImages(report)]);
-  if(document.querySelector('article.report')!==report)throw new Error(tr('The report changed. Please try again.','El reporte cambió. Intente nuevamente.'));
-  const snapshot=report.innerHTML;
+  let snapshot=report.innerHTML;
+  let blob=report.dataset?.competentPersonPdf!==undefined?certificatePdfs.get(report):null;
   const options={
     renderDpi:report.dataset?.toolKind==='toolbox'?160:undefined,
     margin:[0.25,0.25,0.3,0.25],filename:reportPdfFilename(report),
@@ -759,6 +763,10 @@ async function buildReportPdf(highQuality=false){
     jsPDF:{unit:'in',format:'letter',orientation:report.classList?.contains?.('quick-safety-orientation-report')?'landscape':'portrait'},
     pagebreak:{mode:['css','legacy'],avoid:['.ewr-photo-page','.report-photo','figure','.ewr-hazard','.report-section','.ewr-tr','tr','.ewr-header','.report-header','.dr-header','.ir-head','.eq-pdf-head','.inventory-report-head','.ewr-section-title','.ewr-signatures','.dr-signatures','.ewr-closeout','.report-footer','.ewr-footer','.dr-footer']}
   };
+  if(!blob){
+  const [html2pdf]=await Promise.all([ensurePdfExporter(),waitForReportImages(report)]);
+  if(document.querySelector('article.report')!==report)throw new Error(tr('The report changed. Please try again.','El reporte cambió. Intente nuevamente.'));
+  snapshot=report.innerHTML;
   if(report.jhaPdfProgress)options.onPageRendered=report.jhaPdfProgress;
   const worker=html2pdf().set(options).from(report).toContainer();
   const container=await worker.get('container');
@@ -768,7 +776,6 @@ async function buildReportPdf(highQuality=false){
     await validatePdfEvidenceImages(container);
     await rasterizePdfSignatures(container);
   }catch(err){(await worker.get('overlay'))?.remove();throw err}
-  let blob;
   if(report.dataset?.woodReshoring!==undefined){
     try{
       const {renderWoodReshoringPdf}=await import('./pdf-export.js');
@@ -798,6 +805,7 @@ async function buildReportPdf(highQuality=false){
       if(!canvas.width||!canvas.height)throw new Error(tr('Unable to render the PDF. Please try again.','No se pudo generar el PDF. Intente nuevamente.'));
       blob=await worker.outputPdf('blob');
     }finally{canvas.width=0;canvas.height=0}
+  }
   }
   if(!(await isValidPdfBlob(blob)))throw new Error(tr('The PDF failed its integrity check. No incomplete file was saved. Please try again.','El PDF no pasó la verificación de integridad. No se guardó ningún archivo incompleto. Intente nuevamente.'));
   if(document.querySelector('article.report')!==report||report.innerHTML!==snapshot)throw new Error(tr('The report changed. Please try again.','El reporte cambió. Intente nuevamente.'));
@@ -2044,7 +2052,8 @@ function equipmentWeatherText(wx,tr,label){
 }
 async function equipmentInspection(){const formProjectId=state.project,formUserId=state.profile.id;const viewCurrent=captureView();
  const project=state.projects.find(p=>p.id===formProjectId);if(!project)return error(tr('Select a project first.','Seleccione un proyecto primero.'));
- const options=Object.entries(equipmentInspectionTypes).map(([k,v])=>`<option value="${k}">${esc(v.name)}</option>`).join('');
+ if(state.detail===COMPETENT_PERSON_TYPE)return openCompetentPersonForm(project,formUserId,viewCurrent);
+ const options=Object.entries(equipmentInspectionTypes).map(([k,v])=>`<option value="${k}">${esc(v.name)}</option>`).join('')+`<option value="${COMPETENT_PERSON_TYPE}">${COMPETENT_PERSON_NAME}</option>`;
  frame(`<section class="equipment-shell"><div class="equipment-hero"><span class="equipment-hero-icon">✓</span><div><small>G&E SAFETY DEPARTMENT</small><h1>${tr('Equipment Inspections','Inspección de Equipos')}</h1><p>${tr('Select equipment, complete the OSHA-oriented inspection, document defects and create the final PDF.','Seleccione el equipo, complete la inspección orientada a OSHA, documente defectos y cree el PDF final.')}</p></div></div><form id="equipment-form"><div class="equipment-card"><h2>1. ${tr('Select Equipment','Seleccione el Equipo')}</h2><div class="equipment-grid"><label>${tr('Equipment Type','Tipo de Equipo')}<select id="equipment-type" name="equipment_type">${options}</select></label><label>${tr('Inspection Date / Time','Fecha / Hora')}<input type="datetime-local" name="inspection_at" required><small>${tr('Florida / Eastern Time · verify before submitting','Hora de Florida / Este · verifique antes de finalizar')}</small></label><label>${tr('Equipment / Unit Name','Nombre del Equipo / Unidad')}<input name="equipment_name" placeholder="Forklift #2" required maxlength="120"></label><label>${tr('Asset / ID Number','Número Asset / ID')}<input name="asset_id"></label><label>${tr('Manufacturer','Fabricante')}<input name="manufacturer"></label><label>${tr('Model','Modelo')}<input name="model"></label><label>${tr('Serial Number','Número de Serie')}<input name="serial_number"></label><label>${tr('Location / Work Area','Ubicación / Área')}<input name="location" required maxlength="160"></label></div><div id="equipment-weather" class="equipment-weather" role="status" aria-live="polite">${tr('Loading jobsite weather…','Consultando clima del jobsite…')}</div><div id="equipment-standard" class="equipment-standard"></div></div><div class="equipment-card"><h2>2. ${tr('Inspector Information','Información del Inspector')}</h2><div class="equipment-grid"><label>${tr('Inspector / Safety Person','Inspector / Persona Safety')}<input name="inspector_name" required maxlength="120" value="${esc(state.profile.name||'')}"></label><label>${tr('Role','Cargo')}<input name="inspector_role" value="${esc(state.profile.role||'Safety')}"></label></div><label class="equipment-competent"><input type="checkbox" name="competent_person"> ${tr('Inspector is designated/qualified for this inspection where the applicable standard or employer program requires it.','El inspector está designado/calificado para esta inspección cuando la norma aplicable o el programa del empleador lo requiere.')}</label></div><div class="equipment-card"><h2>3. ${tr('Inspection Checklist','Checklist de Inspección')}</h2><div class="equipment-legend"><span class="pass">● PASS</span><span class="fail">● FAIL</span><span class="na">● N/A</span></div><div id="equipment-checklist"></div></div><div class="equipment-card"><h2>4. ${tr('Evidence & Corrective Action','Evidencia y Acción Correctiva')}</h2><label>${tr('Defects / Findings','Defectos / Hallazgos')}<textarea name="defects_found"></textarea></label><label>${tr('Corrective Action','Acción Correctiva')}<textarea name="corrective_action"></textarea></label><div class="equipment-grid"><label>${tr('Assigned To','Asignado A')}<input name="assigned_to"></label><label>${tr('Due Date','Fecha Límite')}<input type="date" name="due_date"></label></div><div class="equipment-evidence-field"><strong>${tr('Photos / Evidence','Fotos / Evidencia')}</strong><p>${tr('Take photos with the camera or select existing images from the gallery. Review thumbnails and remove unwanted photos before finishing. Images are optimized without stretching.','Tome fotos con la cámara o seleccione imágenes de la galería. Revise las miniaturas y elimine las fotos que no necesite antes de finalizar. Las imágenes se optimizan sin deformarse.')}</p><div class="equipment-photo-choices"><label>📷 ${tr('Take Photo','Tomar Foto')}<input type="file" name="evidence_camera" accept="image/*" capture="environment" multiple></label><label>▣ ${tr('Choose from Gallery','Elegir de Galería')}<input type="file" name="evidence" accept="image/*,.heic,.heif,.tif,.tiff" multiple></label></div></div><label>${tr('Additional Comments','Comentarios Adicionales')}<textarea name="comments"></textarea></label></div><div class="equipment-card equipment-final"><h2>5. ${tr('Final Equipment Status','Estado Final del Equipo')}</h2><div class="equipment-status"><label class="approved"><input type="radio" name="overall_status" value="approved"><span>✓ ${tr('APPROVED FOR USE','APROBADO PARA USO')}</span></label><label class="corrective"><input type="radio" name="overall_status" value="corrective_action"><span>! ${tr('CORRECTIVE ACTION REQUIRED','REQUIERE ACCIÓN CORRECTIVA')}</span></label><label class="remove"><input type="radio" name="overall_status" value="remove_from_service"><span>✕ ${tr('REMOVE FROM SERVICE','RETIRAR DE SERVICIO')}</span></label></div><div id="remove-options" hidden><label><input type="checkbox" name="removed_from_service"> ${tr('Equipment physically removed / isolated from service','Equipo físicamente retirado / aislado del servicio')}</label><label><input type="checkbox" name="tag_applied"> ${tr('Do Not Use / Out of Service tag applied','Etiqueta Do Not Use / Out of Service colocada')}</label></div></div><button type="submit" class="equipment-submit">${tr('Complete Equipment Inspection','Completar Inspección de Equipo')}</button></form></section>`);
  const form=document.querySelector('#equipment-form'),type=document.querySelector('#equipment-type'),list=document.querySelector('#equipment-checklist'),standard=document.querySelector('#equipment-standard'),remove=document.querySelector('#remove-options');mountReportSignatures(form,'equipment_form',tr);
  list.closest('.equipment-card').insertAdjacentHTML('beforebegin',reshoringForm(project,esc));
@@ -2097,7 +2106,14 @@ async function equipmentInspection(){const formProjectId=state.project,formUserI
  const removalOptions=form.querySelector('#remove-options');
  removalOptions.hidden=isReshoring||form.overall_status?.value!=='remove_from_service';
  removalOptions.querySelectorAll('input').forEach(el=>el.disabled=isReshoring);
- const excavationDetails=form.querySelector('#excavation-details');if(excavationDetails){excavationDetails.hidden=!isExcavation;excavationDetails.querySelectorAll('input,select').forEach(el=>{el.disabled=!isExcavation;el.required=isExcavation})}standard.innerHTML='<b>'+esc(def.name)+'</b><span>'+esc(def.ref)+'</span>';list.innerHTML=checks.map((x,i)=>`${isReshoring?reshoringChecklistHeading(i):''}<div class="equipment-check"><div><b>${String(i+1).padStart(2,'0')}</b><span>${esc(x)}</span></div><div class="equipment-result"><label class="pass"><input type="radio" name="check_${i}" value="pass">${isHotwork?'YES':'PASS'}</label><label class="fail"><input type="radio" name="check_${i}" value="fail">${isHotwork?'NO':'FAIL'}</label><label class="na"><input type="radio" name="check_${i}" value="na">N/A</label></div><input class="equipment-note" name="note_${i}" data-ai-writing data-ai-context="${esc(def.name+' — '+x)}" maxlength="1200" placeholder="${tr('Finding / note (optional)','Hallazgo / nota (opcional)')}"></div>`).join('');setHotworkPresentation(form,isHotwork);if(isReshoring&&safetyLabel)safetyLabel.textContent='Safety Inspector / Competent Person (if applicable)';for(const name of ['equipment_name','asset_id','manufacturer','model','serial_number']){const field=form.elements.namedItem(name);field.disabled=isExcavation||isReshoring;if(field.disabled)field.closest('label').hidden=true}if(isHotwork&&loggedSafetyName&&safetyName){safetyName.value=loggedSafetyName}if(isHotwork&&foremanSignatureName&&supervisorName){foremanSignatureName.value=supervisorName.value}const reviewCard=form.querySelector('#hotwork-ai-review');if(reviewCard)reviewCard.hidden=!isHotwork;const finalCard=form.querySelector('.equipment-final');if(finalCard){finalCard.hidden=isHotwork;finalCard.querySelectorAll('input').forEach(el=>el.disabled=isHotwork)}};draw();type.onchange=draw;form.onchange=()=>{remove.hidden=type.value===RESHORING_TYPE||form.overall_status?.value!=='remove_from_service'};
+ const excavationDetails=form.querySelector('#excavation-details');if(excavationDetails){excavationDetails.hidden=!isExcavation;excavationDetails.querySelectorAll('input,select').forEach(el=>{el.disabled=!isExcavation;el.required=isExcavation})}standard.innerHTML='<b>'+esc(def.name)+'</b><span>'+esc(def.ref)+'</span>';list.innerHTML=checks.map((x,i)=>`${isReshoring?reshoringChecklistHeading(i):''}<div class="equipment-check"><div><b>${String(i+1).padStart(2,'0')}</b><span>${esc(x)}</span></div><div class="equipment-result"><label class="pass"><input type="radio" name="check_${i}" value="pass">${isHotwork?'YES':'PASS'}</label><label class="fail"><input type="radio" name="check_${i}" value="fail">${isHotwork?'NO':'FAIL'}</label><label class="na"><input type="radio" name="check_${i}" value="na">N/A</label></div><input class="equipment-note" name="note_${i}" data-ai-writing data-ai-context="${esc(def.name+' — '+x)}" maxlength="1200" placeholder="${tr('Finding / note (optional)','Hallazgo / nota (opcional)')}"></div>`).join('');setHotworkPresentation(form,isHotwork);if(isReshoring&&safetyLabel)safetyLabel.textContent='Safety Inspector / Competent Person (if applicable)';for(const name of ['equipment_name','asset_id','manufacturer','model','serial_number']){const field=form.elements.namedItem(name);field.disabled=isExcavation||isReshoring;if(field.disabled)field.closest('label').hidden=true}if(isHotwork&&loggedSafetyName&&safetyName){safetyName.value=loggedSafetyName}if(isHotwork&&foremanSignatureName&&supervisorName){foremanSignatureName.value=supervisorName.value}const reviewCard=form.querySelector('#hotwork-ai-review');if(reviewCard)reviewCard.hidden=!isHotwork;const finalCard=form.querySelector('.equipment-final');if(finalCard){finalCard.hidden=isHotwork;finalCard.querySelectorAll('input').forEach(el=>el.disabled=isHotwork)}};draw();
+ let activeEquipmentType=type.value;
+ type.onchange=()=>{
+  if(type.value===COMPETENT_PERSON_TYPE){type.value=activeEquipmentType;navigate('equipmentInspection',COMPETENT_PERSON_TYPE);return}
+  activeEquipmentType=type.value;
+  draw();
+ };
+ form.onchange=()=>{remove.hidden=type.value===RESHORING_TYPE||form.overall_status?.value!=='remove_from_service'};
  form.onsubmit=async e=>{e.preventDefault();const btn=form.querySelector('.equipment-submit');if(form.dataset.submitting==='true')return;form.dataset.submitting='true';btn.disabled=true;try{const d=new FormData(form),def=equipmentInspectionTypes[d.get('equipment_type')],isHotwork=d.get('equipment_type')===HOTWORK_TYPE,hotwork=isHotwork?collectHotworkDetails(d):null;
   if(isHotwork){const decision=hotwork.permit_status;d.set('overall_status',decision==='approved'?'approved':'corrective_action')}
   const isExcavation=d.get('equipment_type')==='excavation_daily';
@@ -2152,7 +2168,82 @@ async function equipmentInspection(){const formProjectId=state.project,formUserI
  error(err);
  }finally{btn.disabled=false}}catch(err){error(err)}finally{delete form.dataset.submitting;btn.disabled=false}};
 }
-async function archiveWoodReshoringPdf(id,report,viewCurrent){
+const certificatePdfs=new WeakMap();
+async function buildCompetentPersonCertificate(record){
+ const [module,response]=await Promise.all([import('./competent-person-pdf.js'),fetch(competentPersonTemplate)]);
+ if(!response.ok)throw Error('The designation template could not be loaded. Try again.');
+ const bytes=await module.fillCompetentPersonPdf(await response.arrayBuffer(),record);
+ const blob=new Blob([bytes],{type:'application/pdf'});
+ if(!await isValidPdfBlob(blob))throw Error('The designation PDF did not pass its integrity check.');
+ return blob;
+}
+function openCompetentPersonForm(project,userId,viewCurrent){
+ frame(competentPersonForm(project,esc));
+ const form=document.querySelector('#competent-person-form');
+ mountReportSignatures(form,'competent_person',tr);
+ const name=form.elements.namedItem('employee_name');
+ const signedName=form.elements.namedItem('jha_employee_name');
+ signedName.readOnly=true;
+ const signature=form.elements.namedItem('jha_employee_signature');
+ const syncName=()=>{
+  const next=name.value.trim();
+  if(signedName.value===next)return;
+  signedName.value=next;
+  signature.value='[]';
+  signature.dispatchEvent(new Event('change',{bubbles:true}));
+ };
+ name.addEventListener('input',syncName);
+ name.addEventListener('change',syncName);
+ const representative=form.elements.namedItem('jha_director_name');
+ if(state.profile.role==='safety_director')representative.value=state.profile.name||'';
+ const key=COMPETENT_PERSON_TYPE;
+ let attemptId=null;
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  if(form.inert||form.dataset.submitting==='true')return;
+  form.dataset.submitting='true';
+  const button=form.querySelector('button[type="submit"]');
+  button.disabled=true;
+  try{
+   const now=new Date();
+   const candidate=attemptId||crypto.randomUUID();
+   const reportNumber='CP-'+equipmentDay(now).replaceAll('-','')+'-'+candidate.slice(0,8).toUpperCase();
+   const payload=competentPersonPayload(new FormData(form),{project,userId,reportNumber,now:now.toISOString()});
+   await buildCompetentPersonCertificate(payload);
+   if(!viewCurrent())return;
+   attemptId=candidate;
+   const inserted=await db.from('equipment_inspections').insert({...payload,id:candidate}).select('id').single();
+   if(inserted.error){
+    const existing=await db.from('equipment_inspections').select('id').eq('id',candidate)
+     .eq('project_id',project.id).eq('created_by',userId).eq('equipment_type',key).eq('status','final').maybeSingle();
+    if(existing.data?.id!==candidate)throw inserted.error;
+   }
+   await clearDraft('equipment_inspection',key,form).catch(err=>console.warn('Designation draft cleanup failed',err));
+   if(!viewCurrent())return;
+   confirmAction('Competent person designation saved.');
+   navigate('equipmentInspectionReport',candidate);
+  }catch(err){if(viewCurrent())error(err)}
+  finally{delete form.dataset.submitting;button.disabled=false}
+ };
+}
+async function displayCompetentPerson(record,viewCurrent){
+ const blob=await buildCompetentPersonCertificate(record);
+ if(!viewCurrent())return;
+ frame(renderCompetentPerson(record,esc));
+ const report=document.querySelector('article[data-competent-person-pdf]');
+ if(!report)return;
+ certificatePdfs.set(report,blob);
+ const url=URL.createObjectURL(blob);
+ report.querySelector('iframe').src=url;
+ const detach=new MutationObserver(()=>{
+  if(report.isConnected)return;
+  URL.revokeObjectURL(url);
+  detach.disconnect();
+ });
+ detach.observe(app,{childList:true,subtree:true});
+ if(record.status==='final')void archiveEquipmentTemplatePdf(record.id,report,viewCurrent);
+}
+async function archiveEquipmentTemplatePdf(id,report,viewCurrent){
  try{
   const docs=await db.from('report_documents').select('pdf_path,snapshot')
    .eq('report_type','equipment_inspection').eq('source_id',id).eq('document_status','final')
@@ -2162,17 +2253,20 @@ async function archiveWoodReshoringPdf(id,report,viewCurrent){
    (docs.data||[]).some(doc=>doc.pdf_path&&doc.snapshot?.source_page==='equipmentInspectionReport'))return;
   await buildReportPdf(true);
  }catch(err){
-  console.error('Wood reshoring PDF archive failed',err);
+  console.error('Equipment template PDF archive failed',err);
   if(viewCurrent())confirmAction('Inspection saved. Use Download PDF to retry creating the final document.','error');
  }
 }
 async function equipmentInspectionReport(){const viewCurrent=captureView();
- const q=await db.from('equipment_inspections').select('*,project:projects(name),creator:profiles!equipment_inspections_created_by_fkey(name),photos:equipment_inspection_photos(id,path,caption)').eq('id',state.detail).eq('project_id',state.project).single();if(!viewCurrent())return;if(q.error)return error(q.error);const r=q.data,photos=await Promise.all((r.photos||[]).map(async p=>{const url=await signedDisplayImage('equipment-inspections',p.path,3600);if(!url)throw Error(tr('An evidence photo could not be loaded. Please reopen the report to retry.','No se pudo cargar una foto de evidencia. Vuelva a abrir el reporte para reintentar.'));return url}));if(r.equipment_type===HOTWORK_TYPE){if(!viewCurrent())return;frame(renderHotworkReport(r,photos,esc,reportSignaturesReport('equipment',r.approvals||{},tr),equipmentReportDate(r.inspection_at,state.lang)));return}
+ const q=await db.from('equipment_inspections').select('*,project:projects(name),creator:profiles!equipment_inspections_created_by_fkey(name),photos:equipment_inspection_photos(id,path,caption)').eq('id',state.detail).eq('project_id',state.project).single();if(!viewCurrent())return;if(q.error)return error(q.error);
+ const r=q.data;
+ if(r.equipment_type===COMPETENT_PERSON_TYPE)return displayCompetentPerson(r,viewCurrent);
+ const photos=await Promise.all((r.photos||[]).map(async p=>{const url=await signedDisplayImage('equipment-inspections',p.path,3600);if(!url)throw Error(tr('An evidence photo could not be loaded. Please reopen the report to retry.','No se pudo cargar una foto de evidencia. Vuelva a abrir el reporte para reintentar.'));return url}));if(r.equipment_type===HOTWORK_TYPE){if(!viewCurrent())return;frame(renderHotworkReport(r,photos,esc,reportSignaturesReport('equipment',r.approvals||{},tr),equipmentReportDate(r.inspection_at,state.lang)));return}
  if(r.equipment_type===RESHORING_TYPE){
   if(!viewCurrent())return;
   frame(renderWoodReshoring(r,photos,esc,tr));
   const report=document.querySelector('article[data-wood-reshoring]');
-  if(r.status==='final'&&report)void archiveWoodReshoringPdf(r.id,report,viewCurrent);
+  if(r.status==='final'&&report)void archiveEquipmentTemplatePdf(r.id,report,viewCurrent);
   return;
  }
  const isExcavation=r.equipment_type==='excavation_daily';
@@ -2808,7 +2902,7 @@ async function reportCenter(){
   sourceDates.get(d.report_type+':'+d.source_id)||d.snapshot?.original_report_date||d.created_at})),
   archivedPdfs=indexFinalPdfDocuments(registered.filter(doc=>
    doc.report_type!=='equipment_inspection'||doc.snapshot?.source_page==='equipmentInspectionReport'||
-   !equipmentRows.some(row=>row.id===doc.source_id&&row.equipment_type===RESHORING_TYPE)),state.project),
+   !equipmentRows.some(row=>row.id===doc.source_id&&[RESHORING_TYPE,COMPETENT_PERSON_TYPE].includes(row.equipment_type))),state.project),
   finalCount=registered.filter(d=>d.document_status==='final').length,
   reviewCount=registered.filter(d=>['submitted','under_review'].includes(d.document_status)).length;
  if(!viewCurrent())return;

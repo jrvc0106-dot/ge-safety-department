@@ -1,3 +1,4 @@
+import {COMPETENT_PERSON_TYPE} from "../src/competent-person.js";
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -10,7 +11,7 @@ function setup(name,{queryError,missingPhoto=false}={}){
  const record={id:'record',project_id:'job',photos:[{path:'first'},{path:'second'}],items:[{photos:[{path:'first'}]}],photo_path:'first'};
  const tables={equipmentInspectionReport:'equipment_inspections',disciplineReport:'safety_discipline',observationReport:'observations',safetyWalkReport:'daily_safety_walks',inventoryReport:'inventory_items'};
  const db={from(table){const q={select(){return q},eq(){return q},in(){return q},order(){return q},limit(){return q},single(){return q},then(resolve,reject){return Promise.resolve({data:table===tables[name]?(name==='inventoryReport'?[record]:record):table==='observation_photos'?[{path:'first',kind:'before'}]:[],error:table===queryError?Error('Evidence query offline'):null}).then(resolve,reject)}};return q}};
- const context=vm.createContext({db,state:{detail:'record',project:'job',projects:[{id:'job'}],profile:{id:'owner',name:'Safety'},lang:'en'},captureView:()=>()=>true,error:e=>errors.push(e.message),frame:html=>frames.push(html),signedDisplayImage:async(_,path)=>{requested.push(path);return missingPhoto?'':'blob:'+path},tr:x=>x,localDateKey:()=> '2026-10-02',esc:x=>x,fmt:x=>x,reportSignaturesReport:()=>'',Intl});
+ const context=vm.createContext({COMPETENT_PERSON_TYPE,db,state:{detail:'record',project:'job',projects:[{id:'job'}],profile:{id:'owner',name:'Safety'},lang:'en'},captureView:()=>()=>true,error:e=>errors.push(e.message),frame:html=>frames.push(html),signedDisplayImage:async(_,path)=>{requested.push(path);return missingPhoto?'':'blob:'+path},tr:x=>x,localDateKey:()=> '2026-10-02',esc:x=>x,fmt:x=>x,reportSignaturesReport:()=>'',Intl});
  vm.runInContext(fn(name),context);return {context,frames,errors,requested};
 }
 for(const name of ['equipmentInspectionReport','disciplineReport','observationReport','inventoryReport'])test(`${name} refuses to silently omit a saved evidence photo`,async()=>{
