@@ -271,6 +271,16 @@ export async function renderWoodReshoringPdf(container,options){
   sheet.style.width='768px';
   sheet.style.minHeight='1008px';
   sheet.style.borderTop='0';
+  for(const frame of sheet.querySelectorAll('.wr-photo-frame')){
+   const photo=frame.querySelector('img');
+   await photo.decode();
+   const ratio=Math.min(frame.clientWidth/photo.naturalWidth,frame.clientHeight/photo.naturalHeight,1);
+   if(!Number.isFinite(ratio)||ratio<=0)throw Error('A reshoring evidence photo could not be fitted to its PDF frame.');
+   // Give the canvas renderer concrete dimensions. A percentage max-height
+   // on a replaced flex item can be resolved differently inside its clone.
+   photo.style.width=Math.floor(photo.naturalWidth*ratio)+'px';
+   photo.style.height=Math.floor(photo.naturalHeight*ratio)+'px';
+  }
   const canvas=await html2canvas(sheet,{...options.html2canvas,scale:2,scrollX:0,scrollY:0});
   try{
    if(!canvas.width||!canvas.height)throw Error('A wood reshoring PDF page could not be rendered.');
