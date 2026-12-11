@@ -114,7 +114,7 @@ test('the fast action is limited to Report Center; original report opening and P
  const source=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
  assert.match(source,/function decorateFinalPdfShortcuts\(\)/);
  assert.match(source,/navigate\('safetyWalkReport',id\)/);
- assert.match(source,/indexFinalPdfDocuments\(registered,state\.project\)/);
+ assert.match(source,/indexFinalPdfDocuments\(registered\.filter\(/);
  assert.match(source,/\.select\('id,project_id,report_type,source_id/);
  assert.match(source,/bind\(\);decorateFinalPdfShortcuts\(\);applyFilters\(\)/);
  const css=readFileSync(new URL('../src/finalized-pdf-direct.css',import.meta.url),'utf8');

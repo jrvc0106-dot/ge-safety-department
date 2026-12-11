@@ -259,3 +259,26 @@ export async function renderQuickOrientationPdf(container,pageSize,options,rende
     return pdf.output('blob');
   }finally{if(canvas){canvas.width=0;canvas.height=0}}
 }
+
+export async function renderWoodReshoringPdf(container,options){
+ const sheets=container.querySelectorAll('.wood-reshoring-report .wr-sheet');
+ if(!sheets.length)throw Error('The wood reshoring inspection has no PDF pages.');
+ if(document.fonts?.ready)await document.fonts.ready;
+ const pdf=new jsPDF({...options.jsPDF,compress:true});
+ const width=pdf.internal.pageSize.getWidth();
+ const height=pdf.internal.pageSize.getHeight();
+ for(const [index,sheet] of [...sheets].entries()){
+  sheet.style.width='768px';
+  sheet.style.minHeight='1008px';
+  sheet.style.borderTop='0';
+  const canvas=await html2canvas(sheet,{...options.html2canvas,scale:2,scrollX:0,scrollY:0});
+  try{
+   if(!canvas.width||!canvas.height)throw Error('A wood reshoring PDF page could not be rendered.');
+   if(index)pdf.addPage();
+   const scale=Math.min((width-0.5)/canvas.width,(height-0.5)/canvas.height);
+   const imageWidth=canvas.width*scale,imageHeight=canvas.height*scale;
+   pdf.addImage(canvas,(sheet.querySelector('figure')?'JPEG':'PNG'),(width-imageWidth)/2,0.25,imageWidth,imageHeight,undefined,'FAST');
+  }finally{canvas.width=0;canvas.height=0}
+ }
+ return pdf.output('blob');
+}
