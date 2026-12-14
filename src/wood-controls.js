@@ -1,9 +1,9 @@
 export const stages=['Before Erection','Before Concrete Placement','During Concrete Placement','Immediately After Concrete Placement','Daily Reshoring Inspection','Before Additional Loading','Before Reshoring Removal','Reinspection'];
-const field=(key,title,type='text')=>`<label>${title}<input name="wr_${key}" type="${type}" maxlength="140"></label>`;
+const field=(key,title,type='text',value='')=>`<label>${title}<input name="wr_${key}" type="${type}" maxlength="160" ${value?'readonly value="'+value+'"':''}></label>`;
 const photos=(key,title)=>`<div class="wr-files"><strong>${title}</strong><input name="wr_${key}" type="file" multiple accept="image/*"></div>`;
-export const engineeringFields=()=>`
- <div class="equipment-grid">${field('level','Floor / level / grid')}${field('revision','Drawing revision / date')}
- ${field('capacity','Load capacity / design reference')}${field('strength','Concrete strength evidence / test reference')}
+export const engineeringFields=(rules,esc)=>`
+ <div class="equipment-grid">${field('level','Floor / level / grid')}${field('revision','Drawing revision / date','text',esc(rules.revision||''))}
+ ${field('capacity','Load capacity / design reference','text',esc(rules.capacity||''))}${field('strength','Concrete strength evidence / test reference')}
  ${field('release','Removal authorization / reference')}${field('prior','Previous inspection ID (reinspection)')}${field('items','Reinspected item numbers, separated by commas')}</div>
  <label>Engineering decision<select name="wr_decision"><option value="">No additional review requested</option><option value="pending">Engineering review required</option><option value="denied">Not released</option><option value="released">Written release verified for this frame and loading stage</option></select></label>
  ${photos('engineer','Written engineering response')}
@@ -102,7 +102,7 @@ export async function woodEvidence(data,checks,details,getFiles){
  const day=data.get('inspection_at').slice(0,10);
  const held=data.get('overall_status')==='remove_from_service';
  const pages=await append('engineer','engineer');
- details.review=requiresReview(data,details.mf2)||pages>0;
+ details.review=requiresReview(data,details.mf2||!!details.project_rules?.restriction)||pages>0;
  if(details.review){
   const released=details.decision==='released'&&details.response&&details.verified_by&&details.verified_on&&details.verified_on<=day&&pages>0;
   if(!released&&!held)throw Error('HOLD / STOP WORK: attach the written release and verify its reference, date and scope before proceeding.');

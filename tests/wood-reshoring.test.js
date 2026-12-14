@@ -110,3 +110,54 @@ test('changing the checklist to fail automatically locks disposition on hold',()
  assert.equal(form.querySelector('#wr-findings').hidden,false);
  dom.window.close();
 });
+
+import {mf2ReshoringProject,woodDefaults} from '../src/wood-reshoring.js';
+import {saveRules,projectRuleFields} from '../src/wood-project.js';
+
+test('project identity survives a rename and same-name projects inherit no specifications',()=>{
+ const original={id:'8e75c9ec-3df5-4764-9731-0ee953df9536',name:'Renamed'};
+ const duplicate={id:'other',name:'Miramar Cove MF-2'};
+ assert.equal(mf2ReshoringProject(original),true);
+ assert.match(woodDefaults(original).hold,/Condition 5/);
+ assert.equal(mf2ReshoringProject(duplicate),false);
+ assert.doesNotMatch(reshoringForm(duplicate,esc),/Condition 5|2610506/);
+ assert.equal(reshoringItems(false,duplicate).length,26);
+});
+
+test('saved engineering rules stay with their project and do not alter old reports',async()=>{
+ const rules={version:'v1',drawing:'Drawing Z',revision:'04',restriction:'Zone 4 pending',timber:'Grade X',connections:'Schedule C',capacity:'Calc 44'};
+ const a={id:'a',name:'Project A',wood_reshoring:rules};
+ const b={id:'b',name:'Project B',wood_reshoring:{}};
+ const doc=new JSDOM(reshoringForm(a,esc)).window.document;
+ assert.equal(doc.querySelector('[name=wr_revision]').value,'04');
+ assert.equal(doc.querySelector('[name=wr_engineering]').readOnly,true);
+ assert.match(reshoringItems(false,a)[2],/Grade X/);
+ assert.doesNotMatch(reshoringItems(false,b).join(' ')+reshoringForm(b,esc),/Grade X|Schedule C|Zone 4|Drawing Z|Calc 44/);
+ const rows=reshoringItems(false,a).map(item=>({item,result:'pass'}));
+ const data=formData({wr_version:'v1',overall_status:'remove_from_service',inspection_at:'2026-12-10'});
+ assert.throws(()=>collectReshoring(formData(),rows,signatures,a),/latest engineering/);
+ assert.throws(()=>collectReshoring(formData({wr_version:'v1'}),rows,signatures,a),/STOP WORK/);
+ const saved=collectReshoring(data,rows,signatures,a);
+ await woodEvidence(data,rows,saved,async()=>[]);
+ assert.equal(saved.reviewStatus,'Engineering review required');
+ a.wood_reshoring.restriction='Revised hold';
+ const html=renderWoodReshoring({project:b,approvals:{...signatures,reshoring:saved},checklist:rows,overall_status:'remove_from_service'},[],esc,tr);
+ assert.match(html,/Zone 4 pending/);
+ assert.match(html,/Project A/);
+ assert.doesNotMatch(html,/Revised hold|Project B/);
+ assert.match(html,/Drawing Z/);
+});
+
+test('settings editor guards concurrent saves and scopes the update to the selected ID',async()=>{
+ const project={id:'job-2',wood_reshoring:{version:'earlier',drawing:'Drawing',revision:'R2'}};
+ const form=new JSDOM('<form>'+projectRuleFields(project.wood_reshoring,esc)+'<input type="checkbox" name="verified" checked></form>').window.document.querySelector('form');
+ const filters=[];
+ const db={from(table){assert.equal(table,'projects');return this},update(data){this.data=data;return this},eq(key,v){filters.push([key,v]);return this},select(){return this},maybeSingle(){return {data:null}}};
+ await assert.rejects(saveRules(db,project,form),/Reload/);
+ assert.deepEqual(filters,[['id','job-2'],['wood_reshoring->>version','earlier']]);
+ assert.equal(project.wood_reshoring.version,'earlier');
+ db.maybeSingle=function(){return {data:{id:'job-2',...this.data}}};
+ const next=await saveRules(db,project,form);
+ assert.equal(project.wood_reshoring.version,next.version);
+ assert.notEqual(next.version,'earlier');
+});

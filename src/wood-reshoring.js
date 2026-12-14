@@ -1,3 +1,4 @@
+import {projectChecks} from './wood-project.js';
 import {engineeringFields,stages} from './wood-controls.js';
 import {reportSignaturesReport} from './report-signatures.js';
 
@@ -57,21 +58,34 @@ const mf2Engineering='RC Group LLC | RC 2610506 | November 3, 2026 | Eduardo Can
 const mf2Hold='RC calculations, PDF page 12 (calculation page 10), show Condition 5 utilization = 1.02, marked “CLOSE ENOUGH.” Obtain written engineer clarification before permitting the affected loading condition. This form does not validate structural capacity.';
 export const RESHORING_DEFINITION={name,ref:reference,items:RESHORING_GROUPS.flatMap(([,items])=>items)};
 export function mf2ReshoringProject(project){
+ if(project?.id)return project.id==='8e75c9ec-3df5-4764-9731-0ee953df9536';
  const normalized=String(project?.name||'').toLowerCase().replace(/[^a-z0-9]+/g,' ');
  return /\bmiramar cove\b/.test(normalized)&&/\bmf ?2\b/.test(normalized);
 }
-export function reshoringItems(mf2){return RESHORING_DEFINITION.items.map((item,index)=>mf2?(mf2Items[index]||item):item)}
+export function woodDefaults(project){
+ if(!mf2ReshoringProject(project))return {fields:{}};
+ return {hold:mf2Hold,fields:{drawing:mf2Engineering,timber:mf2Items[2],members:mf2Items[3],horizontal:mf2Items[4],connections:mf2Items[7],bearing:mf2Items[9]}};
+}
+export function reshoringItems(mf2,project){
+ const rules=project?.wood_reshoring;
+ if(rules?.version)return projectChecks(RESHORING_DEFINITION.items,rules);
+ return RESHORING_DEFINITION.items.map((item,index)=>mf2?(mf2Items[index]||item):item);
+}
 export function reshoringChecklistHeading(index){
  const group=({0:0,7:1,12:2,18:3})[index];
  return group===undefined?'':`<h3>${RESHORING_GROUPS[group][0]}</h3>`;
 }
 export function reshoringForm(project,esc){
  const mf2=mf2ReshoringProject(project);
- const field=(key,required=false,value='')=>`<label>${detailFields[key]}<input name="wr_${key}" maxlength="160" value="${esc(value)}" ${required?'required':''}></label>`;
+ const rules=project.wood_reshoring||{};
+ const field=(key,required=false,value='')=>`<label>${detailFields[key]}<input name="wr_${key}" maxlength="160" value="${esc(value)}" ${key==='engineering'&&rules.drawing?'readonly':''} ${required?'required':''}></label>`;
  return `<fieldset id="reshoring-details" hidden disabled class="equipment-card"><legend>Wood Re-shoring Inspection Details</legend>
- <div class="equipment-grid">${field('frame',true)}${field('employer',true)}${field('engineering',true,mf2?mf2Engineering:'')}
+ <input type="hidden" name="wr_version" value="${esc(rules.version||'')}">
+ <p><strong>${esc(project.name)}</strong> · ${rules.version?'Project engineering settings applied':'Verify against current approved drawings'}</p>
+ ${rules.restriction?`<p class="wr-hold"><strong>Project hold:</strong> ${esc(rules.restriction)}</p>`:''}
+ <div class="equipment-grid">${field('frame',true)}${field('employer',true)}${field('engineering',true,rules.drawing||(mf2?mf2Engineering:''))}
  <label>Inspection stage<select name="wr_stage" required><option value="">Select stage</option>${stages.map(stage=>`<option>${stage}</option>`).join('')}</select></label></div>
- <h2>Engineering Hold Point</h2>${engineeringFields()}
+ <h2>Engineering Hold Point</h2>${engineeringFields(rules,esc)}
  ${mf2?`<p class="wr-hold"><strong>HOLD:</strong> ${mf2Hold}</p>`:''}
  <label>Additional engineering hold / condition<textarea name="wr_hold" maxlength="300"></textarea></label>
  <div class="equipment-grid">${field('response')}<label>Verification date<input name="wr_verified_on" type="date"></label>${field('verified_by')}</div>
@@ -81,6 +95,13 @@ export function reshoringForm(project,esc){
 export function collectReshoring(data,checks,approvals,project){
  const read=key=>String(data.get('wr_'+key)||'').trim();
  const details=Object.fromEntries([...Object.keys(detailFields),'stage','verified_on','reinspection','prior','items','level','revision','capacity','strength','release','decision'].map(key=>[key,read(key)]));
+ const rules=project.wood_reshoring||{};
+ if((rules.version||'')!==read('version'))throw Error('Reload this project and review the latest engineering settings.');
+ details.project_rules={...rules};
+ details.project_name=project.name;
+ if(rules.drawing)details.engineering=rules.drawing;
+ if(rules.revision)details.revision=rules.revision;
+ if(rules.capacity)details.capacity=rules.capacity;
  details.mf2=mf2ReshoringProject(project);
  details.signed_at=new Date().toISOString();
  details.project_address=String(project.address||(details.mf2?'10800 Estuary Way, Miramar, FL 33025':''));
@@ -90,7 +111,7 @@ export function collectReshoring(data,checks,approvals,project){
  if(['safety','superintendent'].some(role=>!approvals[role]?.name?.trim()||!approvals[role]?.strokes?.length))throw Error('The safety inspector and superintendent must each enter a name and sign.');
  const status=data.get('overall_status');
  if(!Object.hasOwn(dispositions,status))throw Error('Select a valid inspection disposition.');
- if((details.mf2||details.hold)&&(!details.response||!details.verified_on||!details.verified_by)&&status!=='remove_from_service')throw Error('Select HOLD / STOP WORK until the written engineering response, verification date and verifier are documented.');
+ if((details.mf2||details.hold||rules.restriction)&&(!details.response||!details.verified_on||!details.verified_by)&&status!=='remove_from_service')throw Error('Select HOLD / STOP WORK until the written engineering response, verification date and verifier are documented.');
  if(status==='corrective_action'&&!details.reinspection)throw Error('Enter the reinspection date or reference.');
  if(!details.level||!details.revision)throw Error('Enter floor / grid and drawing revision.');
  if(checks.length!==RESHORING_DEFINITION.items.length||checks.some(c=>!['pass','fail','na'].includes(c.result)))throw Error('Complete all inspection items.');
@@ -171,7 +192,7 @@ export function renderWoodReshoring(r,photos,esc,tr){
  const current=d.version===2;
  const sheets=[`<h1>TEMPORARY WOOD RE-SHORING<br>SAFETY INSPECTION</h1>
  <div class="wr-verdict ${r.overall_status==='approved'?'wr-ok':'wr-stop'}">${result} · ${list.filter(row=>row.result==='fail').length} failed${d.reviewStatus?' · '+value(d.reviewStatus):''}</div>
- ${line('Project:',[r.project?.name,d.project_address].filter(Boolean).join(' | '))}
+ ${line('Project:',[d.project_name||r.project?.name,d.project_address].filter(Boolean).join(' | '))}
  ${line('Engineering:',d.engineering)}
  <div class="wr-meta">${line('Date:',format(r.inspection_at,{dateStyle:'medium'}))}${line('Time:',format(r.inspection_at,{timeStyle:'short'}))}${line('Location / frame ID:',[r.location,d.frame].filter(Boolean).join(' / '))}${line('Inspector:',r.inspector_name)}${line('Employer:',d.employer)}${line('Stage:',d.stage)}</div>
  ${current?line('Floor / grid and revision:',d.level+' / '+d.revision):''}
@@ -182,6 +203,7 @@ export function renderWoodReshoring(r,photos,esc,tr){
  ${current?line('Load capacity reference:',d.capacity)+line('Concrete strength / removal authorization:',[d.strength,d.release].filter(Boolean).join(' / ')):''}
  ${d.reviewStatus?line('Engineering review:',d.reviewStatus+' · '+letters.length+' document image(s)'):''}
  ${d.mf2?`<p class="wr-hold"><b>${d.reviewStatus==='Written release verified'?'Original condition:':'HOLD:'}</b> ${mf2Hold}</p>`:''}
+ ${d.project_rules?.restriction?line('Project restriction:',d.project_rules.restriction):''}
  ${d.hold?line('Additional hold:',d.hold):''}
  ${line('Engineer response / reference:',d.response)}
  ${line('Date:',d.verified_on)}${line('Verified by:',d.verified_by)}

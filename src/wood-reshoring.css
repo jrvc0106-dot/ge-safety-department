@@ -55,3 +55,9 @@ article.report.wood-reshoring-report{padding:0!important}
 .wr-photos.wr-shared figure:only-child .wr-photo-frame{height:475px}
 .wr-photos.wr-shared figure:nth-last-child(2):first-child,.wr-photos.wr-shared figure:nth-child(2):last-child{grid-column:auto}
 .wr-shared .wr-photo-frame{height:420px}
+.wr-project{padding:12px;border:1px solid #98a6b980;border-radius:12px;margin-bottom:18px;grid-column:1/-1}
+.wr-project summary{font-weight:700;cursor:pointer}
+.wr-project form{display:grid;gap:12px;margin-top:10px}
+.wr-project textarea{width:100%;resize:vertical}
+.wr-project input[type=checkbox]{width:20px;height:20px;vertical-align:middle}
+.wr-project [role=status]{font-weight:600}
