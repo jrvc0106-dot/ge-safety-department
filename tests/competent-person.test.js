@@ -7,7 +7,7 @@ import {competentPersonForm,competentPersonPayload,renderCompetentPerson} from '
 import {fillCompetentPersonPdf} from '../src/competent-person-pdf.js';
 
 const strokes=JSON.stringify([[[.1,.65],[.45,.3],[.85,.5]]]);
-const values={employee_name:'Ana María Ruiz',job_title:'Foreperson',authorized_area:'Area B',effective_date:'2026-12-11',
+const values={scope_excavation:'on',employee_name:'Ana María Ruiz',job_title:'Foreperson',authorized_area:'Area B',effective_date:'2026-12-11',
  training:'on',field_evaluation:'on',employer_verified:'on',limitations:'Trenching only.',
  jha_director_name:'Employer Representative',jha_director_signature:strokes,jha_employee_signature:strokes,jha_employee_name:'Old Name'};
 const context={project:{id:'project',name:'Miramar Cove'},userId:'safety',reportNumber:'CP-20261211-12345678',now:'2026-12-11T18:00:00Z'};
@@ -42,7 +42,7 @@ test('the designation form uses its own equipment draft key and the certificate 
  const form=dom.window.document.querySelector('form');
  assert.equal(form.dataset.draftKey,'competent_person_jobside');
  for(const name of ['employee_name','job_title','authorized_area','effective_date','employer_verified'])assert.equal(form.elements[name].required,true);
- assert.equal(form.querySelectorAll('input[type=checkbox]').length,4);
+ assert.equal(form.querySelectorAll('input[type=checkbox]').length,31);
  dom.window.close();
 });
 
@@ -59,4 +59,20 @@ test('long designation fields stay on one Letter page and keep the certificate f
  assert.equal(result.getPageCount(),1);
  assert.equal(reportExportFilename({title:'Competent Person Designation',originalDate:'2026-12-11',reportType:'equipment_inspection'}),
   'Competent Person Designation 12.11.2026 By G&E.pdf');
+});
+
+test('custom scope, combined activities and historical certificates',async()=>{
+ const template=await readFile('src/assets/competent-person-designation.pdf');
+ assert.throws(()=>build({scope_excavation:null,custom_work:' '}),/Select a work/);
+ const custom=build({scope_excavation:null,custom_work:'Deck layout'});
+ assert.doesNotMatch(custom.osha_reference,/651/);
+ assert.equal(custom.approvals.competent_person.activities[0].title,'Deck layout');
+ const six={scope_wood:'on',scope_space:'on',scope_ladder:'on',scope_crane:'on',custom_work:'Deck layout'};
+ assert.throws(()=>build({...six,scope_forms:'on'}),/six/);
+ const legacy=build();
+ delete legacy.approvals.competent_person.activities;
+ for(const record of [custom,build(six),legacy]){
+  const doc=await PDFDocument.load(await fillCompetentPersonPdf(template,record));
+  assert.equal(doc.getPageCount(),1);
+ }
 });
