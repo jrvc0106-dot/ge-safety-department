@@ -37,3 +37,21 @@ article.report.wood-reshoring-report{padding:0!important}
 }
 .wood-reshoring-report .wr-sheet > h2{color:#fff!important;background:#3a434c!important}
 .wood-reshoring-report .wr-sheet > footer{margin-top:auto}
+#wr-findings[hidden],#wr-findings section[hidden]{display:none!important}
+#wr-findings{min-width:0;margin:12px 0;padding:12px;border:1px solid #bb414c;border-radius:12px}
+#wr-findings section{padding:12px 0}
+#wr-findings h3{font-size:15px}
+.wr-files{padding:10px 0;min-width:0}
+.wr-files input{display:block;width:100%;margin-top:6px}
+#wr-message{display:block;margin:8px 0}
+.wr-verdict{padding:7px 10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.wr-stop{color:#8d1423;background:#faeaeb}
+.wr-ok{color:#155443;background:#e5f4ee}
+.wood-reshoring-report .wr-sheet table{font:11.5px/1.27 Arial,sans-serif}
+.wood-reshoring-report .wr-sheet td{padding:4px 6px}
+.wood-reshoring-report .wr-sheet p{font:11.5px/1.32 Arial,sans-serif}
+.wr-photos figcaption{font-weight:600;padding:5px}
+.wood-reshoring-report .wr-sheet header img{width:auto!important;height:52px!important;max-width:100px}
+.wr-photos.wr-shared figure:only-child .wr-photo-frame{height:475px}
+.wr-photos.wr-shared figure:nth-last-child(2):first-child,.wr-photos.wr-shared figure:nth-child(2):last-child{grid-column:auto}
+.wr-shared .wr-photo-frame{height:420px}
